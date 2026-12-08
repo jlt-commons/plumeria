@@ -92,7 +92,9 @@ other, though the unpicked ones keep going. Two things the pool can't fix:
   the call to return before it can run, so any thread that allocates stalls
   until then, pool or not. On jolt 0.8.25 an allocating fiber waited 1.44 s
   behind a 1.5 s `usleep` on a pool carrier, and 40 ms once the binding had
-  `{:blocking true}`.
+  `{:blocking true}`. jolt 0.8.34 collects more often, so the stall is no
+  longer rare: plumeria's own test of a pinned pool carrier hit it in 8 of 20
+  runs on 0.8.34 and none of 20 on 0.8.33.
 - Stop can't interrupt a stuck call. The drain waits up to its timeout for
   a handler to answer, then the stop fn answers `false`, as for any connection
   that won't finish.
