@@ -258,6 +258,32 @@
            (catch Exception e (swap! fails conj [i (.getMessage e)]))))
     (is (= [] @fails))))
 
+(deftest a-stop-whose-accept-loop-lingers-reports-and-goes-on
+  ;; the accept loop's fiber is held 1.5 s past the listener's close, beyond
+  ;; the stop's 1 s wait: the stop reports :stop-wait-timeout and answers
+  ;; anyway. An ordinary stop reports nothing.
+  (let [real   socket/accept!
+        events (atom [])
+        opts   {:port 0 :on-error #(swap! events conj %)}]
+    (http/stop-server (http/run-server (fn [_] {:status 204}) opts) 0)
+    (is (= [] @events))
+    (let [exited (promise)]
+      (with-redefs [socket/accept! (fn [ss]
+                                     (let [c (real ss)]
+                                       (when (nil? c)
+                                         (Thread/sleep 1500)
+                                         (deliver exited true))
+                                       c))]
+        (let [h       (http/run-server (fn [_] {:status 204}) opts)
+              t0      (now)
+              drained (http/stop-server h 0)
+              ms      (- (now) t0)]
+          (is (true? drained))
+          (is (<= 900 ms 1450) (str "stop answered after " ms " ms"))
+          (is (= [{:type :stop-wait-timeout :wait-ms 1000}] @events))
+          ;; let the held fiber finish before the redef is undone
+          (is (true? (deref exited 3000 false))))))))
+
 (deftest a-bad-drain-ms-fails-the-start
   (doseq [bad [-1 1.5 "10" nil]]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"^plumeria: :drain-ms must be a non-negative integer"
