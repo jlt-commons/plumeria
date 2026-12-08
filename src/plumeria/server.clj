@@ -254,6 +254,16 @@
       (throw (ex-info "plumeria: :handler-ms doesn't apply to :async? handlers; use :async-timeout-ms"
                       {:handler-ms handler-ms})))))
 
+(defn- check-drain-ms!
+  "Throws unless :drain-ms, when given, is a non-negative integer. The stop
+  is the first to read it, and a bad one would throw halfway through."
+  [opts]
+  (when (contains? opts :drain-ms)
+    (let [d (:drain-ms opts)]
+      (when-not (nat-int? d)
+        (throw (ex-info (str "plumeria: :drain-ms must be a non-negative integer, got " (pr-str d))
+                        {:drain-ms d}))))))
+
 (defn- with-defaults
   "`opts` with every option default filled in."
   [opts]
@@ -306,8 +316,8 @@
   "Accept on `ss` until the listener closes, admitting each connection; out of
   fds, or a connection aborted before we took it, waits and retries rather
   than ending the loop. The pending connection stays in the kernel
-  backlog until an accept succeeds."
-  [ss {:keys [opts] :as acceptor}]
+  backlog until an accept succeeds. Delivers `done` as the loop exits."
+  [ss {:keys [opts] :as acceptor} done]
   (fib/spawn
    (fn []
      (try
@@ -322,7 +332,7 @@
              :else
              (do (admit! client acceptor)
                  (recur ACCEPT-BACKOFF-MS)))))
-       (finally (swap! accepting dec))))))
+       (finally (swap! accepting dec) (deliver done true))))))
 
 (defn- stats-fn
   "The handle's :stats fn over the server's counters."
@@ -345,11 +355,17 @@
   (when (empty? @(:conns server)) ((:stop tls))))
 
 (defn- stop-fn
-  "The handle's (stop!) / (stop! drain-ms) for a listener bind-one! bound."
-  [{:keys [ss opts tls]} server pool]
+  "The handle's (stop!) / (stop! drain-ms) for a listener bind-one! bound.
+  Answers once the port is free: closing a listener whose accept is parked
+  only wakes that accept, and jolt closes the fd as the accept returns, so
+  the stop waits for the accept loop to exit. Past STOP-WAIT-MS it reports
+  :stop-wait-timeout and goes on."
+  [{:keys [ss opts tls]} server pool accept-done]
   (fn stop!
     ([] (stop! (:drain-ms opts)))
     ([drain-ms] (let [drained (drain! ss server drain-ms)]
+                  (when-not (deref accept-done STOP-WAIT-MS nil)
+                    (connection/report! opts {:type :stop-wait-timeout :wait-ms STOP-WAIT-MS}))
                   ;; returns at once; a producer stuck in a read ends
                   ;; when the read returns and its put is refused
                   (fib/shutdown! pool)
@@ -369,15 +385,16 @@
         hpool  (hp/start (:plumeria.core/handler-pool opts))
         opts   (assoc opts :plumeria.core/file-pool pool :plumeria.core/handler-pool hpool)
         bound  (assoc bound :opts opts)
-        server {:conns (atom {}) :stopping (atom false) :stats (connection/new-stats)}]
+        server {:conns (atom {}) :stopping (atom false) :stats (connection/new-stats)}
+        done   (promise)]
     (start-reaper! server opts)
     (swap! accepting inc)
-    (accept-loop! ss {:ids (atom 0) :handler handler :opts opts :server server})
+    (accept-loop! ss {:ids (atom 0) :handler handler :opts opts :server server} done)
     {:port  (socket/bound-port ss)
      :host  (:host opts)
      :stats (stats-fn server)
      :handler-pool (:pool hpool)
-     :stop  (stop-fn bound server pool)}))
+     :stop  (stop-fn bound server pool done)}))
 
 (defn- bind-listeners!
   "Bind the server on `port` and, with :redirect-http `rd`, the plain
@@ -573,6 +590,7 @@
         parsed-hp  (hp/parse (:handler-pool opts))
         ;; Nil or a positive integer, and not with :async?
         _          (check-handler-ms! opts)
+        _          (check-drain-ms! opts)
         ;; Validated, and the :dir made, before anything binds
         acme       (when acme? (prepare-acme! resolve-f opts rd target))
         opts       (cond-> (-> opts

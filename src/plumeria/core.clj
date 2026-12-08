@@ -112,7 +112,9 @@
   (stop!) or (stop! drain-ms) closes the listening socket, closes idle
   keep-alive connections, lets in-flight requests finish (each answered with
   Connection: close) for up to drain-ms, then closes whatever is left. It
-  blocks until then and answers true when every connection finished in time."
+  blocks until then, and until the port is free (up to a second more, then it
+  reports :stop-wait-timeout), and answers true when every connection
+  finished in time."
   ([port handler] (http-listen port handler {}))
   ([port handler opts] (:stop (server/start-server! port handler opts))))
 
@@ -138,8 +140,9 @@
 (defn stop-server
   "Stop the server behind `handle` (from run-server): stops accepting, closes
   idle connections, lets in-flight requests finish for up to `drain-ms`
-  (default :drain-ms) and closes the rest. Blocks until then and answers true
-  when every connection finished in time. Safe to call again: once every
+  (default :drain-ms) and closes the rest. Blocks until then, and until the
+  port is free (up to a second more, then it reports :stop-wait-timeout), and
+  answers true when every connection finished in time. Safe to call again: once every
   connection has finished, a further stop answers true at once."
   ([handle] ((:stop handle)))
   ([handle drain-ms] ((:stop handle) drain-ms)))

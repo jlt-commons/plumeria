@@ -46,6 +46,7 @@ event map to `:on-error`:
 | `:header-dropped` | a response header was refused as unsafe |
 | `:write-timeout` | the reaper closed a write that ran past `:write-ms` |
 | `:accept-failed` | an accept failed and the loop is backing off |
+| `:stop-wait-timeout` | the stop waited `:wait-ms` for the accept loop to exit and gave up, so the port may still be taken for a moment |
 | `:connection-threw` | something unexpected ended a connection's loop |
 | `:async-timeout` | an async handler didn't answer within `:async-timeout-ms` |
 | `:handler-timeout` | a sync handler ran past `:handler-ms` and was killed; the client got a `503`. Has `:request` and `:handler-ms` |
