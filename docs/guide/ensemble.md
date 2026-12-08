@@ -12,7 +12,7 @@ ensemble isn't a dependency of plumeria. An app that requires
 ```clojure
 {:deps {io.github.jlt-commons/ensemble
         {:git/url "https://github.com/jlt-commons/ensemble"
-         :git/sha "b3accee747667f79396c6fa7f8115adfbcd37b69"}}}
+         :git/sha "21b9a72f70d7675ca2e6aab1623d3db10bd45a74"}}}
 ```
 
 `examples/ensemble_server.clj` is the whole thing in one file; run it with
@@ -108,10 +108,12 @@ something outside kills the child. A child killed with `:kill` never runs its
 server before it binds, which is what lets it take the same port.
 
 Handlers run outside any actor. ensemble keeps the current actor in a dynamic
-var and Jolt's fibers inherit bindings, so without this, every connection
-fiber would think it was the server child, and a handler's
-`gen-server/call!` would wait on the child's mailbox and time out. The child
-starts plumeria with that binding cleared.
+var and Jolt's fibers inherit bindings. Before ensemble `40376c6`, every
+connection fiber took on the server child's identity, so a handler's
+`gen-server/call!` waited on the child's mailbox and timed out. The child
+starts plumeria with that binding cleared, which keeps an older ensemble
+working. It also means `act/node` in a handler reports the default node, not
+the child's.
 
 One spec can start several children, in two trees or as a
 `:simple-one-for-one` template. Each runs a server of its own, and a new child
