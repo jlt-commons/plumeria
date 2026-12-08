@@ -46,9 +46,10 @@
          (when-not (and (bind-error? e) (< (System/currentTimeMillis) end)) (throw e)))))
 
 (defn- run-server-retrying
-  "run-server, retrying a bind that fails for up to `ms`. plumeria's stop can
-  answer a moment before the OS frees the port (5 of 300 immediate rebinds
-  failed), so a restart that just closed its predecessor's listener retries."
+  "run-server, retrying a bind that fails for up to `ms`. The stop answers
+  once the port is free, but gives up waiting after a second (reporting
+  :stop-wait-timeout), so a restart that just closed its predecessor's
+  listener retries rather than failing the child."
   [handler opts ms]
   (let [end (+ (System/currentTimeMillis) ms)]
     (loop []
@@ -104,8 +105,8 @@
   (let [server-opts (apply dissoc opts spec-keys)
         drain (get opts :drain-ms http/DRAIN-MS)
         servers (atom {})]
-    ;; run-server doesn't read :drain-ms until the stop, where a bad one would
-    ;; throw halfway through it (and terminate swallows that), so check it here
+    ;; run-server checks it too, but :shutdown is computed from it here, so a
+    ;; bad one fails when the spec is built rather than when a child starts
     (when-not (nat-int? drain)
       (throw (ex-info (str "plumeria: :drain-ms must be a non-negative integer, got " (pr-str drain))
                       {:drain-ms drain})))

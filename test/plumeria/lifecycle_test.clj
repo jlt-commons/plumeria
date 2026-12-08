@@ -245,6 +245,29 @@
     (is (fn? stop!))
     (is (true? (stop!)))))
 
+(deftest stop-frees-the-port-before-it-answers
+  ;; the accept loop's fiber holds the listener fd until it wakes from its
+  ;; parked accept, so a stop that answered at the close let an immediate
+  ;; rebind of the same port fail now and then (5 of 300, 2026-12-01)
+  (let [port  (let [h (http/run-server (fn [_] {:status 204}) {:port 0})]
+                (http/stop-server h 0)
+                (:port h))
+        fails (atom [])]
+    (dotimes [i 300]
+      (try (http/stop-server (http/run-server (fn [_] {:status 204}) {:port port}) 0)
+           (catch Exception e (swap! fails conj [i (.getMessage e)]))))
+    (is (= [] @fails))))
+
+(deftest a-bad-drain-ms-fails-the-start
+  (doseq [bad [-1 1.5 "10" nil]]
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"^plumeria: :drain-ms must be a non-negative integer"
+                          (http/run-server (fn [_] {:status 204}) {:port 0 :drain-ms bad}))
+        (pr-str bad))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"^plumeria: :drain-ms must be a non-negative integer"
+                          (http/http-listen 0 (fn [_] {:status 204}) {:drain-ms bad}))
+        (pr-str bad)))
+  (is (true? (http/stop-server (http/run-server (fn [_] {:status 204}) {:port 0 :drain-ms 0}) 0))))
+
 ;; ALWAYS exit: the servers' accept-loop fibers would otherwise keep the
 ;; process alive. 0 on success, 1 on failure.
 (let [{:keys [fail error]} (run-tests 'plumeria.lifecycle-test)]

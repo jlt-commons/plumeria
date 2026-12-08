@@ -122,7 +122,11 @@ The connection closes after any of these rejections.
 closes the listening socket and every idle keep-alive connection, lets
 in-flight requests finish with `Connection: close` for up to `:drain-ms` (or
 pass a number to the stop fn), then closes the rest. It answers `true` when
-everything finished in time.
+everything finished in time. By the time it answers the port is free, so a
+new server can bind it straight away. If the accept loop takes more than a
+second to exit, the stop reports `:stop-wait-timeout` to `:on-error` and
+answers anyway. A `:drain-ms` that isn't a
+non-negative integer fails the start, before anything binds.
 
 When a process runs out of file descriptors, the accept loop backs off and
 keeps accepting once fds are free again. `:on-error` sees `:accept-failed`.

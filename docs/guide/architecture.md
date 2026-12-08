@@ -196,6 +196,9 @@ flag, so every in-flight request is answered with `Connection: close`. It
 closes each connection that is idle, meaning its window is armed and no byte
 of a request has arrived, and keeps checking every 10 ms until the registry is
 empty or `:drain-ms` runs out. At that point it closes whatever is left.
+Last, it waits for the accept loop to exit. Closing a listener whose accept is
+parked only wakes that accept, and jolt closes the fd as the accept returns,
+so a stop that answered sooner could leave the port taken for a moment.
 
 ### Errors
 
