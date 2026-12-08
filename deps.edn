@@ -43,7 +43,7 @@
                                ;; plumeria.ensemble's supervisors and gen_servers:
                                ;; opt-in for apps, an app that uses it adds it
                                io.github.jlt-commons/ensemble {:git/url "https://github.com/jlt-commons/ensemble"
-                                                               :git/sha "b3accee747667f79396c6fa7f8115adfbcd37b69"}
+                                                               :git/sha "21b9a72f70d7675ca2e6aab1623d3db10bd45a74"}
                                ;; java.util.Locale for ring's cookies and sessions
                                io.github.jolt-lang/time {:git/url "https://github.com/jolt-lang/time.git"
                                                          :git/tag "v0.0.20" :git/sha "e8940a9dd19391fedc85149f74f91d6850940ada"}}}

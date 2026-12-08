@@ -59,11 +59,12 @@
   gs/Server
   (init [_]
     (let [closed (stop-orphans! servers)]
-    ;; Every fiber the server spawns would inherit this actor's identity
-    ;; (ensemble keeps it in a dynamic var, and fibers convey bindings), so a
-    ;; handler's gen-server/call! would wait on this server's mailbox and time
-    ;; out. The server starts outside any actor. Masked, so a kill can't land
-    ;; between the bind and the record that lets a restart close it.
+    ;; The server starts outside any actor. ensemble before 40376c6 let every
+    ;; fiber spawned here take this actor's identity, so a handler's
+    ;; gen-server/call! waited on this server's mailbox and timed out. ensemble
+    ;; isn't plumeria's dependency, so an app may still pin an older one.
+    ;; Masked, so a kill can't land between the bind and the record that lets
+    ;; a restart close it.
     (fib/masked
      (fn []
        (let [h (binding [act/*actor* nil]
