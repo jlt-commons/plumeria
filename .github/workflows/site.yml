@@ -22,7 +22,7 @@ permissions:
 
 env:
   DOCS_ENGINE_REF: v0.4.8
-  JOLT_VERSION: "0.8.32"
+  JOLT_VERSION: "0.8.34"
   BASE_PATH: /plumeria
 
 jobs:
