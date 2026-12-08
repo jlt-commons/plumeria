@@ -17,8 +17,11 @@
 
 (defn body [r] (String. ^bytes (:body r) "UTF-8"))
 
-;; a real blocking foreign call: it pins the carrier it runs on
-(ffi/defcfn c-usleep "usleep" [:uint32] :int)
+;; a real blocking foreign call: it pins the carrier it runs on. Bound
+;; :blocking, so Chez's collector doesn't wait for it: unbound, a collection
+;; during the pin stalls every allocating thread, which jolt 0.8.34's young
+;; collections made likely (8 of 20 runs of the stall test, 0 of 20 on 0.8.33)
+(ffi/defcfn c-usleep "usleep" [:uint32] :int {:blocking true})
 (defn pin! [ms] (c-usleep (* 1000 ms)))
 
 (defn here [] (fib/pool-of (fib/current-fiber)))
