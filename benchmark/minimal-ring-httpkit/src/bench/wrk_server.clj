@@ -1,7 +1,8 @@
 (ns bench.wrk-server
   "examples/wrk_server.clj's handler on http-kit, with the worker pool
   http-kit's own server benchmark uses on this core count: a fixed pool of
-  16 threads per core and a queue of 65536.
+  16 threads per core and a queue of 65536. HTTPKIT_THREADS sets another
+  pool size.
 
     cd benchmark/minimal-ring-httpkit && clojure -M:wrk   ; PORT=8085"
   (:require [org.httpkit.server :refer [run-server]])
@@ -34,7 +35,8 @@
 
 (defn -main [& _]
   (let [port (Long/parseLong (or (System/getenv "PORT") "8085"))
-        n    (* 16 (.availableProcessors (Runtime/getRuntime)))
+        n    (or (some-> (System/getenv "HTTPKIT_THREADS") not-empty Long/parseLong)
+                 (* 16 (.availableProcessors (Runtime/getRuntime))))
         pool (ThreadPoolExecutor. n n 0 TimeUnit/MILLISECONDS (ArrayBlockingQueue. 65536))]
     (println "listening on 127.0.0.1:" port " threads" n)
     (run-server app {:ip "127.0.0.1" :port port :worker-pool pool :legacy-return-value? false})))

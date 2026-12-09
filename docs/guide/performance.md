@@ -39,8 +39,12 @@ range across runs:
 | work | 96 | 1,381-1,412 | 1,655-1,738 |
 
 With no handler work plumeria runs at 0.37-0.50 of http-kit. Once the handler
-sleeps and computes, plumeria answers 5-25% more requests than http-kit with a
-shorter p99, and the gap grows with the connection count. The 64-connection
+sleeps and computes, plumeria answered 5-25% more requests than http-kit with a
+shorter p99, and the gap grew with the connection count. http-kit ran a fixed
+pool of 160 threads there, the size its own benchmark picks for 10 cores, and
+a sleeping request holds one of them; plumeria parks the request's fiber
+instead. Read the result as plumeria against that pool, not against http-kit
+in general. The 64-connection
 rows and the method are in `benchmark/README.md`.
 
 Rows compare only within one run on one machine. A plain request opens a new
