@@ -274,6 +274,21 @@
   [resp pool]
   (when-not (and (map? resp) (::timed-out resp)) pool))
 
+(defn- handler-ms-for
+  "The deadline in ms for `req`: :handler-ms `h` itself, or, when it is a fn,
+  its answer for `req` (nil: none for this request). A fn's answer that is
+  neither nil nor a positive integer throws, which the caller reports and
+  answers 500 like a handler's throw."
+  [h req]
+  (if (integer? h)
+    h
+    (let [ms (h req)]
+      (when-not (or (nil? ms) (and (integer? ms) (pos? ms)))
+        (throw (ex-info (str "plumeria: the :handler-ms fn must answer nil or a positive integer, got "
+                             (pr-str ms))
+                        {:handler-ms ms})))
+      ms)))
+
 (defn- invoke-handler
   "Call `handler` on `req`: (handler req) normally, or with :async? Ring's
   (handler req respond raise), waiting (parked) for the first of respond and
@@ -283,23 +298,24 @@
   Past the timeout it answers 503 with :plumeria.core/close? (the connection closes) and
   reports :async-timeout; a later respond or raise is ignored. With a `pool`
   the call runs there and this fiber parks until it ends. With
-  :handler-ms (not :async?) the call runs on a fiber that is killed past
-  the deadline: the answer is 503 with :plumeria.core/close? and a reported
-  :handler-timeout, and a response that arrives late has its body closed."
+  :handler-ms (not :async?), or a :handler-ms fn's answer for `req`, the
+  call runs on a fiber that is killed past the deadline: the answer is 503
+  with :plumeria.core/close? and a reported :handler-timeout, and a response
+  that arrives late has its body closed."
   [handler req opts pool]
-  (cond
-    (:async? opts) (invoke-async handler req opts pool)
-    (:handler-ms opts)
-    (let [ms (:handler-ms opts)
-          r  (hp/run-deadline pool #(handler req) ms close-late-body!)]
-      (if (= ::hp/timed-out r)
-        (do (report! opts {:type :handler-timeout :request req :handler-ms ms})
-            {:status 503 :headers {"Content-Type" "text/plain; charset=utf-8"}
-             :body "handler timed out" :plumeria.core/close? true
-             ::timed-out true})
-        (:value r)))
-    pool (hp/run pool #(handler req))
-    :else (handler req)))
+  (let [ms (when-let [h (:handler-ms opts)] (handler-ms-for h req))]
+    (cond
+      (:async? opts) (invoke-async handler req opts pool)
+      ms
+      (let [r (hp/run-deadline pool #(handler req) ms close-late-body!)]
+        (if (= ::hp/timed-out r)
+          (do (report! opts {:type :handler-timeout :request req :handler-ms ms})
+              {:status 503 :headers {"Content-Type" "text/plain; charset=utf-8"}
+               :body "handler timed out" :plumeria.core/close? true
+               ::timed-out true})
+          (:value r)))
+      pool (hp/run pool #(handler req))
+      :else (handler req))))
 
 ;; ---- streamed request bodies -----------------------------------------------
 (defn- stream-body?

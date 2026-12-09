@@ -243,12 +243,14 @@
   @accepting)
 
 (defn- check-handler-ms!
-  "Throws unless :handler-ms is nil or a positive integer, and not combined
-  with :async? (which has :async-timeout-ms)."
+  "Throws unless :handler-ms is nil, a positive integer or a fn of the
+  request, and not combined with :async? (which has :async-timeout-ms)."
   [{:keys [handler-ms async?]}]
   (when (some? handler-ms)
-    (when-not (and (integer? handler-ms) (pos? handler-ms))
-      (throw (ex-info (str "plumeria: :handler-ms must be a positive integer, got " (pr-str handler-ms))
+    ;; ifn?, not fn?: a var (#'pick-ms) is the usual way to pass a reloadable fn
+    (when-not (or (and (integer? handler-ms) (pos? handler-ms)) (ifn? handler-ms))
+      (throw (ex-info (str "plumeria: :handler-ms must be a positive integer or a fn of the request, got "
+                           (pr-str handler-ms))
                       {:handler-ms handler-ms})))
     (when async?
       (throw (ex-info "plumeria: :handler-ms doesn't apply to :async? handlers; use :async-timeout-ms"

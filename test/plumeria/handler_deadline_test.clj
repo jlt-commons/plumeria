@@ -32,9 +32,47 @@
         (pr-str v)))
   (is (thrown-with-msg? clojure.lang.ExceptionInfo #"^plumeria: :handler-ms doesn't apply to :async\? handlers"
                         (http/run-server (fn [_ r _] (r {:status 200})) {:port 0 :handler-ms 100 :async? true})))
-  (let [h (http/run-server (fn [_] {:status 200}) {:port 0 :handler-ms 100})]
-    ((:stop h))
-    (is (pos-int? (:port h)))))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"^plumeria: :handler-ms doesn't apply to :async\? handlers"
+                        (http/run-server (fn [_ r _] (r {:status 200})) {:port 0 :handler-ms (constantly 100) :async? true})))
+  (doseq [v [100 (constantly 100) #'str]]
+    (let [h (http/run-server (fn [_] {:status 200}) {:port 0 :handler-ms v})]
+      ((:stop h))
+      (is (pos-int? (:port h)) (pr-str v)))))
+
+;; :handler-ms as a fn picks each request's deadline: nil runs it without one
+(deftest a-fn-picks-the-deadline-per-request
+  (let [events (atom [])]
+    (with-server [h (fn [req] (case (:uri req)
+                                "/slow"  (do (Thread/sleep 5000) {:status 200})
+                                "/long"  (do (Thread/sleep 400) {:status 200 :body "long"})
+                                "/free"  (do (Thread/sleep 400) {:status 200 :body "free"})
+                                {:status 200 :body "ok"}))
+                  {:handler-ms (fn [req] (case (:uri req) "/free" nil "/long" 2000 200))
+                   :on-error #(swap! events conj %)}]
+      (let [[s in] (client/open (:port h))]
+        (is (= ["long" "free" "ok"] (mapv #(body (req! in s %)) ["/long" "/free" "/"])))
+        (let [t0 (now) r (req! in s "/slow")]
+          (is (= 503 (:status r)))
+          (is (< (- (now) t0) 1000))
+          (is (eof? s)))
+        (is (= [[:handler-timeout 200 "/slow"]]
+               (mapv (juxt :type :handler-ms (comp :uri :request)) @events)))
+        (client/close s)))))
+
+;; a fn that throws, or answers neither nil nor a positive integer, is
+;; reported and answered like a handler's throw, and the handler doesn't run
+(deftest a-bad-handler-ms-answer-is-a-500
+  (doseq [[f label] [[(fn [_] (throw (ex-info "boom" {}))) "throws"]
+                     [(constantly 0) "zero"]
+                     [(constantly 1.5) "fraction"]
+                     [(constantly "100") "string"]]]
+    (let [events (atom []) ran? (atom false)]
+      (with-server [h (fn [_] (reset! ran? true) {:status 200}) {:handler-ms f :on-error #(swap! events conj %)}]
+        (let [[s in] (client/open (:port h))]
+          (is (= 500 (:status (req! in s "/"))) label)
+          (is (= [:handler-threw] (mapv :type @events)) label)
+          (is (false? @ran?) label)
+          (client/close s))))))
 
 (deftest sleeper-gets-503-and-close
   (let [events (atom []) finally? (atom false)]
@@ -113,7 +151,7 @@
         @sender))))
 
 (deftest off-runs-on-the-connection-fiber
-  (doseq [[opts same?] [[{} true] [{:handler-ms 500} false]]]
+  (doseq [[opts same?] [[{} true] [{:handler-ms 500} false] [{:handler-ms (constantly nil)} true]]]
     (let [fibers (atom [])]
       (with-server [h (fn [_] (swap! fibers conj (fib/current-fiber)) {:status 200 :body "ok"}) opts]
         (let [[s in] (client/open (:port h))]

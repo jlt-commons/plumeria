@@ -13,7 +13,7 @@ Every option here goes in the map that `run-server` and `http-listen` take.
 | `:write-ms` | 30000 | each 64 KB slice of a write must finish within this |
 | `:max-connections` | 1024 | past it a new connection gets `503` and is closed |
 | `:drain-ms` | 10000 | how long the stop fn lets in-flight requests finish |
-| `:handler-ms` | nil (off) | a sync handler running longer than this is killed and the client gets `503` |
+| `:handler-ms` | nil (off) | a sync handler running longer than this is killed and the client gets `503`; a fn of the request picks it per request |
 
 ## Two clocks per request
 
@@ -51,10 +51,31 @@ closes.
 (http/run-server app {:port 18090 :handler-ms 5000})
 ```
 
-The value is nil or a positive integer, and anything else throws `ex-info`
-before anything binds. So does `:handler-ms` together with `:async? true`,
+The value is nil, a positive integer or a function of the request, and
+anything else throws `ex-info` before anything binds. So does `:handler-ms`
+together with `:async? true`,
 because an async handler can hand `respond` to any fiber and killing the one
 that called it stops nothing. Async handlers keep `:async-timeout-ms`.
+
+A function picks a deadline for each request. It gets the request before the
+handler runs and answers the milliseconds, or nil to run that request without
+a deadline. That's how different routes get different limits:
+
+```clojure
+(http/run-server app
+  {:port 18090
+   :handler-ms (fn [req]
+                 (cond (str/starts-with? (:uri req) "/reports/") 60000
+                       (= "/events" (:uri req))                  nil   ; long-lived
+                       :else                                     2000))})
+```
+
+It runs on the connection fiber for every request, so keep it to a quick
+look at the request: no I/O, nothing that blocks. If it throws, or answers
+anything other than nil or a positive integer, the request is answered `500`
+and reported as `:handler-threw`, as a handler's own throw is, and the
+handler doesn't run. A `:handler-timeout` report carries the deadline that
+request had.
 
 What the clock covers:
 
