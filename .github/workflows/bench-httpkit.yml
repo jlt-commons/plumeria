@@ -1,0 +1,129 @@
+# plumeria against http-kit 2.9.0 on one hosted runner: the ab matrix
+# (benchmark/run.sh), wrk in http-kit's own benchmark shape
+# (benchmark/wrk.sh) and the WebSocket echo and slow-consumer runs
+# (benchmark/ws.sh). Client and servers share the runner. A hosted runner's
+# absolute numbers move from job to job, so read the ratios inside one job,
+# and run the job more than once before trusting one. The tables go on the
+# run's summary page and every log is kept as an artifact.
+#
+# By hand only:
+#   gh workflow run bench-httpkit [-f suites="ab wrk ws-echo ws-flood"] \
+#     [-f pools="160 240 360"] [-f ws-base=59afabb] [-f rounds=3]
+
+name: bench-httpkit
+
+"on":
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: any of ab wrk ws-echo ws-flood
+        default: "ab wrk ws-echo ws-flood"
+      rounds:
+        description: rounds for ws-echo and ws-flood
+        default: "3"
+      pools:
+        description: http-kit worker pool sizes for wrk, one http-kit each (blank = 16 per core)
+        default: "160 240 360"
+      conns:
+        description: wrk connection counts
+        default: "32 64 96"
+      duration:
+        description: wrk run length per cell
+        default: "41s"
+      ws-base:
+        description: an older plumeria commit to compare in the ws runs (blank = none)
+        default: ""
+
+permissions:
+  contents: read
+
+# bash with pipefail, so a failed benchmark piped through tee fails its step
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: jlt-commons/setup-jolt@v1
+        with:
+          version: "0.8.34"
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: DeLaGuardo/setup-clojure@13.7.0
+        with:
+          cli: latest
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.25"
+          cache-dependency-path: benchmark/wsbench/go.sum
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: bench-httpkit-${{ hashFiles('benchmark/minimal-ring-httpkit/deps.edn', 'deps.edn') }}
+      - name: logs under the runner's temp dir, so the artifact keeps the server logs too
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: install ab, wrk and lsof
+        run: sudo apt-get update -q && sudo apt-get install -y -q apache2-utils wrk lsof
+      - name: fetch http-kit's deps
+        run: cd benchmark/minimal-ring-httpkit && clojure -P -M:run
+      - name: runner
+        run: |
+          {
+            echo "## Runner"
+            echo
+            echo "\`$(nproc)\` cores, $(free -g | awk '/Mem:/{print $2}') GiB, load \`$(cut -d' ' -f1-3 /proc/loadavg)\`, plumeria \`$(git log --oneline -1)\`"
+            echo
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: older plumeria for the ws runs
+        if: inputs.ws-base != ''
+        env:
+          BASE_REF: ${{ inputs.ws-base }}
+        run: git worktree add --detach "$RUNNER_TEMP/plumeria-base" "$BASE_REF"
+      - name: ab
+        if: contains(inputs.suites || 'ab wrk ws-echo ws-flood', 'ab')
+        run: |
+          N=10000 SERVERS="httpkit plumeria" benchmark/run.sh 2>&1 | tee "$RUNNER_TEMP/ab.log"
+          { echo "## ab"; echo; echo '```'; cat "$RUNNER_TEMP/ab.log"; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
+      - name: wrk
+        if: contains(inputs.suites || 'ab wrk ws-echo ws-flood', 'wrk')
+        env:
+          HTTPKIT_POOLS: ${{ inputs.pools || '160 240 360' }}
+          CONNS: ${{ inputs.conns || '32 64 96' }}
+          DURATION: ${{ inputs.duration || '41s' }}
+        run: |
+          benchmark/wrk.sh 2>&1 | tee "$RUNNER_TEMP/wrk.log"
+          { echo "## wrk"; echo; echo '```'; cat "$RUNNER_TEMP/wrk.log"; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
+      - name: ws-echo
+        if: contains(inputs.suites || 'ab wrk ws-echo ws-flood', 'ws-echo')
+        env:
+          ROUNDS: ${{ inputs.rounds || '3' }}
+          WS_BASE: ${{ inputs.ws-base }}
+        run: |
+          dirs="plumeria=$PWD"; [ -n "$WS_BASE" ] && dirs="base=$RUNNER_TEMP/plumeria-base $dirs"
+          PLUMERIA_DIRS="$dirs" benchmark/ws.sh echo 2>&1 | tee "$RUNNER_TEMP/ws-echo.log"
+          { echo "## WebSocket echo"; echo; echo '```'; cat "$RUNNER_TEMP/ws-echo.log"; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
+      - name: ws-flood
+        if: contains(inputs.suites || 'ab wrk ws-echo ws-flood', 'ws-flood')
+        env:
+          ROUNDS: ${{ inputs.rounds || '3' }}
+          WS_BASE: ${{ inputs.ws-base }}
+        run: |
+          dirs="plumeria=$PWD"; [ -n "$WS_BASE" ] && dirs="base=$RUNNER_TEMP/plumeria-base $dirs"
+          PLUMERIA_DIRS="$dirs" benchmark/ws.sh flood 2>&1 | tee "$RUNNER_TEMP/ws-flood.log"
+          { echo "## WebSocket slow consumers"; echo; echo '```'; cat "$RUNNER_TEMP/ws-flood.log"; echo '```'; echo; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: bench-httpkit-logs
+          path: ${{ runner.temp }}/**/*.log
+          if-no-files-found: ignore

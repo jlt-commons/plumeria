@@ -44,12 +44,15 @@ WSBENCH="$LOG_DIR/wsbench"
 
 case "$MODE" in echo|flood) ;; *) echo "usage: benchmark/ws.sh echo|flood" >&2; exit 2;; esac
 
+# macOS answers sysctl, Linux /proc/loadavg
+loadavg() { sysctl -n vm.loadavg 2>/dev/null || cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true; }
 listener_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true; }
 # lsof only sees this user's processes; netstat sees every listener
 port_busy() {
   [ -n "$(listener_pids "$1")" ] ||
     netstat -an -p tcp 2>/dev/null | grep -qE "[.:]$1 .*LISTEN" ||
-    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 "
+    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 " ||
+    ss -ltn 2>/dev/null | grep -qE "[.:]$1 "
 }
 
 # servers: "name port kind dir"
@@ -84,7 +87,7 @@ start() { # name port kind dir
 }
 
 (cd "$ROOT/benchmark/wsbench" && "$GO" build -o "$WSBENCH" .)
-echo "mode=$MODE rounds=$ROUNDS cpus=$(sysctl -n hw.ncpu 2>/dev/null || nproc) load='$(sysctl -n vm.loadavg 2>/dev/null)' logs=$LOG_DIR"
+echo "mode=$MODE rounds=$ROUNDS cpus=$(sysctl -n hw.ncpu 2>/dev/null || nproc) load='$(loadavg)' logs=$LOG_DIR"
 for s in "${SERVERS[@]}"; do set -- $s; [ "$3" = plumeria ] && echo "$1: $(git -C "$4" log --oneline -1)"; done
 
 field() { sed -E "s/.* $1=([0-9.]+).*/\1/" <<<"$2"; }
@@ -110,7 +113,7 @@ if [ "$MODE" = echo ]; then
       done
     done
   done
-  echo "load-after='$(sysctl -n vm.loadavg 2>/dev/null)'"
+  echo "load-after='$(loadavg)'"
   exit 0
 fi
 
@@ -152,4 +155,4 @@ for r in $(seq 1 "$ROUNDS"); do
     done
   done
 done
-echo "END_S with ! means the run stopped early at the RSS limit. load-after='$(sysctl -n vm.loadavg 2>/dev/null)'"
+echo "END_S with ! means the run stopped early at the RSS limit. load-after='$(loadavg)'"

@@ -37,12 +37,15 @@ WRK_THREADS="${WRK_THREADS:-$(awk -v n="$NCPU" 'BEGIN{t=int(n*0.333+0.5); print 
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/plumeria-wrk.XXXXXX")"
 PID=""
 
+# macOS answers sysctl, Linux /proc/loadavg
+loadavg() { sysctl -n vm.loadavg 2>/dev/null || cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || true; }
 listener_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true; }
 # lsof only sees this user's processes; netstat sees every listener
 port_busy() {
   [ -n "$(listener_pids "$1")" ] ||
     netstat -an -p tcp 2>/dev/null | grep -qE "[.:]$1 .*LISTEN" ||
-    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 "
+    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 " ||
+    ss -ltn 2>/dev/null | grep -qE "[.:]$1 "
 }
 
 stop_server() { # port
@@ -89,7 +92,7 @@ for name in $SERVERS; do
 done
 trap 'for p in $HTTPKIT_PORT $PLUMERIA_PORT; do stop_server "$p"; done' EXIT INT TERM
 
-echo "wrk $(wrk -v 2>&1 | head -1 | awk '{print $2}')  threads=$WRK_THREADS  conns='$CONNS'  warmup=$WARMUP  duration=$DURATION  timeout=$TIMEOUT  cpus=$NCPU  load='$(sysctl -n vm.loadavg 2>/dev/null)'  logs=$LOG_DIR"
+echo "wrk $(wrk -v 2>&1 | head -1 | awk '{print $2}')  threads=$WRK_THREADS  conns='$CONNS'  warmup=$WARMUP  duration=$DURATION  timeout=$TIMEOUT  cpus=$NCPU  load='$(loadavg)'  logs=$LOG_DIR"
 printf '%-12s %-10s %5s %10s %9s %9s %9s %9s  %s\n' SERVER PATH CONNS 'REQ/S' 'P50(ms)' 'P99(ms)' 'P99.9' 'MAX(ms)' ERRORS
 for name in $SERVERS; do
   start_server "$name"

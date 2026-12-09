@@ -82,7 +82,8 @@ listener_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true; }
 port_busy() {
   [ -n "$(listener_pids "$1")" ] ||
     netstat -an -p tcp 2>/dev/null | grep -qE "[.:]$1 .*LISTEN" ||
-    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 "
+    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 " ||
+    ss -ltn 2>/dev/null | grep -qE "[.:]$1 "
 }
 
 preflight() {
