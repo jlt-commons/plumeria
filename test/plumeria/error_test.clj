@@ -59,6 +59,22 @@
       (is (= "/r" (get-in e [:request :uri]))))
     (stop! 1000)))
 
+(deftest invalid-status-is-a-render-failure
+  (let [status (atom nil)
+        [events stop!] (serve (+ PORT 10) (fn [_] {:status @status :body "x"}))]
+    (doseq [bad [600 99 -1 99999 :ok "200 OK\r\nX-Injected: yes"]]
+      (reset! events [])
+      (reset! status bad)
+      (let [resp (exchange (+ PORT 10) (get-req "/s"))]
+        (is (str/starts-with? resp "HTTP/1.1 500") (pr-str bad))
+        (is (not (str/includes? resp "X-Injected")) (pr-str bad)))
+      (let [[e :as es] (of-type events :render-failed)]
+        (is (= 1 (count es)) (pr-str bad))
+        (is (= bad (:status (ex-data (:throwable e)))) (pr-str bad))))
+    (reset! status 599)
+    (is (str/starts-with? (exchange (+ PORT 10) (get-req "/s")) "HTTP/1.1 599 "))
+    (stop! 1000)))
+
 (deftest stream-threw
   (let [[events stop!] (serve (+ PORT 2)
                               (fn [_] {:status 200

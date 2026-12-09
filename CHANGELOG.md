@@ -31,3 +31,9 @@ sits under Unreleased; pin a commit until the first tag.
   supervisor, and a supervised pool of stateful gen_server workers.
 - The guide in `docs/guide/`, a benchmark against Undertow and Jetty, and a
   docs site built with jlt-commons/docs-engine (`jolt site:serve`).
+
+### Fixed
+
+- A response `:status` outside 100-599, or one that isn't an integer, now
+  answers 500 and reaches `:on-error` as `:render-failed`. Before, a number
+  like 99999 went out as an invalid status line.
