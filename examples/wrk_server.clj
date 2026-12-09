@@ -11,7 +11,8 @@
   the /wrk-work cells measure.
 
     jolt -m wrk-server        ; PORT=8081 to override"
-  (:require [plumeria.core :as http]))
+  (:require [jolt.fibers :as fib]
+            [plumeria.core :as http]))
 
 ;; 1280 digits, as http-kit's bench body (it draws them at random once)
 (def body (apply str (take 1280 (cycle "0123456789"))))
@@ -40,7 +41,11 @@
     {:status 404 :headers {"Content-Type" "text/plain"} :body "not found"}))
 
 (defn -main [& _]
+  ;; PLUMERIA_CARRIERS=n: the fiber carrier count, read once at the first
+  ;; spawn, so it is set before the server starts any fiber
+  (when-let [n (some-> (System/getenv "PLUMERIA_CARRIERS") not-empty Long/parseLong)]
+    (fib/set-carrier-count! n))
   (let [port (Long/parseLong (or (System/getenv "PORT") "8081"))]
     (http/run-server app {:port port :host "127.0.0.1"})
-    (println "listening on 127.0.0.1:" port)
+    (println "listening on 127.0.0.1:" port "with" (fib/carrier-count) "carriers")
     @(promise)))

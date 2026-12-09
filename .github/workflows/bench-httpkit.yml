@@ -8,7 +8,7 @@
 #
 # By hand only:
 #   gh workflow run bench-httpkit [-f suites="ab wrk ws-echo ws-flood"] \
-#     [-f pools="160 240 360"] [-f ws-base=59afabb] [-f rounds=3]
+#     [-f pools="160 240 360"] [-f ws-base=59afabb] [-f rounds=3] [-f carriers=4]
 
 name: bench-httpkit
 
@@ -33,6 +33,9 @@ name: bench-httpkit
       ws-base:
         description: an older plumeria commit to compare in the ws runs (blank = none)
         default: ""
+      carriers:
+        description: plumeria's fiber carrier count (blank = jolt's default, the core count with a floor of 8)
+        default: ""
 
 permissions:
   contents: read
@@ -46,6 +49,8 @@ jobs:
   bench:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    env:
+      PLUMERIA_CARRIERS: ${{ inputs.carriers }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
