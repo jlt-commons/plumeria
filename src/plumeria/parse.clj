@@ -257,13 +257,17 @@
   `acc` (nil for none yet): each trimmed, blank ones skipped, lower-cased."
   [acc ^String v]
   (let [n (.length v)]
-    (loop [acc acc b 0]
+    (if (token-range? v 0 n)
+      ;; one option, the usual case (keep-alive, close): no comma, no
+      ;; whitespace and not blank, so nothing to split or trim
+      (conj! (or acc (transient #{})) (.toLowerCase v))
+      (loop [acc acc b 0]
       (if (> b n)
         acc
         (let [c (or (str/index-of v "," b) n)
               t (str/trim (subs v b c))]
           (recur (if (str/blank? t) acc (conj! (or acc (transient #{})) (str/lower-case t)))
-                 (inc c)))))))
+                 (inc c))))))))
 
 (defn- method-keyword [^String m]
   (case m "GET" :get "POST" :post "HEAD" :head "PUT" :put (keyword (str/lower-case m))))
