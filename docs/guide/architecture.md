@@ -59,26 +59,26 @@ on, and the scheduler preempts it on a timer so a busy fiber can't starve the
 others on its carrier. Different carriers run in parallel, so two
 connections can be handled at the same instant on different cores.
 
-What makes a socket call cheap is `jolt.socket`. Its sockets are non-blocking
+Socket calls stay cheap because of `jolt.socket`. Its sockets are non-blocking
 file descriptors; when `accept`, `read` or `write` would block, it registers
-the fd with `jolt.io-poller` (kqueue on macOS, epoll on Linux) and **parks the
-fiber**. A single poller thread watches every registered fd and resumes the
+the fd with `jolt.io-poller` (kqueue on macOS, epoll on Linux) and parks the
+fiber. A single poller thread watches every registered fd and resumes the
 fiber when its socket is ready. Other parking operations work the same way:
 `Thread/sleep`, channel ops, `deref`, locks.
 
 Two consequences follow, and both are rules for anyone changing this code:
 
-- A **blocking foreign call** on a connection fiber (raw `recv` through
+- A blocking foreign call on a connection fiber (raw `recv` through
   `jolt.ffi`, a blocking C library) doesn't park. It pins the carrier and stalls
   every fiber queued on it. Handlers must stick to parking operations.
-- Because connections run in parallel, **shared mutable state must be
-  thread-safe**: atoms, or `locking`/`ReentrantLock`, which Jolt keeps correct
+- Because connections run in parallel, shared mutable state must be
+  thread-safe: atoms, or `locking`/`ReentrantLock`, which Jolt keeps correct
   across a park.
 
 ## Request lifecycle (keep-alive)
 
-`plumeria.connection/serve-connection` runs a per-connection **loop**, not a
-single request: `plumeria.conn/read-head!` (a complete request head, up
+`plumeria.connection/serve-connection` runs a loop per connection, one request
+after another: `plumeria.conn/read-head!` (a complete request head, up
 to the terminating CRLFCRLF) → `plumeria.parse/analyze`, one pass over the
 head that answers `{:request :framing :connection}`: the Ring keys
 `:request-method`, `:uri`, `:query-string`, `:protocol` and `:headers`, the
@@ -187,12 +187,12 @@ connection's registry entry. One reaper fiber per server closes any socket
 whose slice has run past it, and closing a socket wakes the write parked on
 it, which then answers `false`. The deadline is per slice rather than per
 response so that a healthy but slow client fetching a large body isn't cut
-off by a clock on the whole response: `:write-ms` bounds progress, not length.
+off by a clock on the whole response.
 
 ### Stopping
 
-The stop fn closes the listening socket, then sets the server's `stopping`
-flag, so every in-flight request is answered with `Connection: close`. It
+The stop fn sets the server's `stopping` flag, so every in-flight request is
+answered with `Connection: close`, then closes the listening socket. It
 closes each connection that is idle, meaning its window is armed and no byte
 of a request has arrived, and keeps checking every 10 ms until the registry is
 empty or `:drain-ms` runs out. At that point it closes whatever is left.
@@ -211,14 +211,14 @@ Until October 2026 the socket layer was libuv over `jolt.ffi`, driven by a
 `jolt.fiber` namespace from a branch build of Jolt. That design needed rules
 which no longer apply, because Jolt now does the parking itself:
 
-- **`without-preemption` around every `uv_run`**, so a timer interrupt couldn't
+- `without-preemption` around every `uv_run`, so a timer interrupt couldn't
   switch fibers inside a libuv callback's C frame.
-- **A park/resume handshake** with a one-shot wakeup permit, so a
+- A park/resume handshake with a one-shot wakeup permit, so a
   callback firing before the fiber parked wasn't lost.
-- **Manual memory discipline**: every `foreign-callable`, buffer, request and
+- Manual memory discipline: every `foreign-callable`, buffer, request and
   handle freed at a defined point, handles torn down with `uv_close`.
-- **libuv's read cases** (`nread` > 0, == 0, < 0) handled explicitly.
-- **An interruptible read plus a recurring idle timer**, because closing a
+- libuv's read cases (`nread` > 0, == 0, < 0) handled explicitly.
+- An interruptible read plus a recurring idle timer, because closing a
   socket couldn't unblock a parked read, and a still-unexplained
   jolt-core/libuv lost wakeup needed retries.
 

@@ -34,7 +34,7 @@ with SNI, certificate reload and automatic Let's Encrypt certificates. It can
 also bind 443 as root and then drop to another user before it serves anything,
 and it can run under an ensemble supervisor with a pool of stateful workers.
 
-**Status: early, and changing.** There are no releases yet, and options,
+Plumeria is early and still changing. There are no releases yet, and options,
 defaults and namespaces may still change between commits, so pin a commit if
 you depend on it. Most of the testing has been on macOS. If something breaks
 or doesn't fit your use, please open an issue.
@@ -47,7 +47,7 @@ or doesn't fit your use, please open an issue.
 
 ## Documentation
 
-The guide is online at **https://jlt-commons.github.io/plumeria/**, and in
+The guide is online at https://jlt-commons.github.io/plumeria/, and in
 [docs/guide](docs/guide/README.md). It has a page per feature:
 [getting started](docs/guide/getting-started.md),
 [requests and responses](docs/guide/requests-and-responses.md),

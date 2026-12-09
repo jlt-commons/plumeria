@@ -53,7 +53,7 @@ the server than it does in a tight loop.
   together. Ten parallel `openssl s_time` clients opened 3,812 new
   connections a second. `ab` alone tops out near 400 a second because its
   single client is the limit. A browser reuses its connection, so most traffic
-  rides the keep-alive numbers.
+  gets the keep-alive numbers.
 - **gzip**: a 12.8 KB JSON page ran at 23.0k / 23.9k req/s bare and 10.9k /
   15.8k compressed to 1,317 bytes. Over loopback the bytes cost almost
   nothing, so that gap is compression's CPU price. A client that doesn't ask

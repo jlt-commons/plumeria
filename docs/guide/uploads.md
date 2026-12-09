@@ -50,7 +50,9 @@ it (Ring keeps them an hour).
 
 A malformed body, one missing its closing delimiter, or a boundary over
 RFC 2046's 70 characters is `400`. A charset this runtime doesn't know is
-skipped for the next choice. The request body is the buffered one (capped by
+skipped for the next choice, except in the `:encoding` and
+`:fallback-encoding` options, where it throws when the middleware is built.
+The request body is the buffered one (capped by
 `:max-body`, 10 MiB) unless the server streams it with `:stream-body`, and
 then the parts are read from the socket as they're parsed. The middleware
 takes both Ring arities.

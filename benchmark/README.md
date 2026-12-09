@@ -12,8 +12,8 @@ colocated with the servers.
 Every server runs the **bare handler with no middleware**. What is measured is
 the server; a middleware stack on one side would put its cost in that server's
 column. The handler is `case` on `[:request-method :uri]` in all four
-(`examples/bench_server.clj` for plumeria), and the same cells, ports and
-settle rules as ring-chez-adapter's benchmark. Rows measured in one run on one
+(`examples/bench_server.clj` for plumeria), and the cells, ports and settle
+rules are the same as in ring-chez-adapter's benchmark. Rows measured in one run on one
 machine compare with each other; a row here against a row in ring-chez's
 README does not, since the two machines differ (see the host caveat under
 Findings). Its `run.sh` and drop probe are reused under the EPL-2.0, trimmed
@@ -287,7 +287,7 @@ else differs.
 What the table says:
 
 - **`plain` measures this host's connect ceiling.** Every server
-  lands between 2.5k and 3.4k, except ring-chez `:threads` at c=10 (1.3k,
+  falls between 2.5k and 3.4k, except ring-chez `:threads` at c=10 (1.3k,
   p99 46 ms), which ran 3.1k last time; see the caveat above.
 - **`ka` is where the servers differ.** Read as 1/throughput at c=10 (ten
   connections across several carriers, so a budget of server time per
