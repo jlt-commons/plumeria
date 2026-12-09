@@ -4,4 +4,5 @@
   ring/ring-core {:mvn/version "1.15.5"}}
  :aliases
  {:run {:main-opts ["-m" "bench.server"]}
-  :wrk {:main-opts ["-m" "bench.wrk-server"]}}}
+  :wrk {:main-opts ["-m" "bench.wrk-server"]}
+  :ws {:main-opts ["-m" "bench.ws-server"]}}}

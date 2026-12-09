@@ -110,6 +110,38 @@ CONNS="64" WARMUP=3s DURATION=8s benchmark/wrk.sh # quick look
 `benchmark/wrk-report.lua` prints one line per run with p99.9, which `wrk
 --latency` doesn't show. Needs `wrk` (`brew install wrk`).
 
+## WebSocket: echo and slow consumers
+
+`benchmark/ws.sh` runs `benchmark/ws_server.clj` (a script, run with `jolt
+run` against any plumeria checkout) and `minimal-ring-httpkit`'s
+`bench.ws-server` on http-kit 2.9.0. The client is `benchmark/wsbench`, a Go
+port of http-kit's `test/go/wsbench.go` from the retired
+`code.google.com/p/go.net/websocket` to `golang.org/x/net/websocket`, with its
+`-c`, `-n` and `-m` flags kept.
+
+```sh
+benchmark/ws.sh echo    # 100 conns, 200000 messages of 512 bytes, /ws/echo and /ws/echo-async
+benchmark/ws.sh flood   # 10 clients that never read; 64 KiB pushed to each every ms for 60 s
+
+# compare plumeria builds, e.g. before :max-queued-bytes
+git worktree add --detach /tmp/plumeria-precap 59afabb
+PLUMERIA_DIRS="precap=/tmp/plumeria-precap plumeria=$PWD" benchmark/ws.sh flood
+```
+
+`echo` starts every server once and rotates their order each round. `flood`
+starts a fresh server per cell, samples its RSS and a `/plaintext` request
+every second, and stops a server early once its RSS passes `RSS_LIMIT_MB`
+(4096), so an unbounded queue can't take the machine down. http-kit runs the
+flood twice: as is, and with the guard its `queued-bytes` docstring
+recommends (skip a push while more than 16 MiB wait).
+
+The flood sends a new 64 KiB array each time, as an app making a fresh
+update would. Before the cap plumeria queued the message object itself, so
+a reused buffer would have hidden its growth.
+
+Needs Go 1.22 or later: Go 1.21 links binaries that macOS 26 refuses to load
+(`missing LC_UUID`). `GO=/path/to/go` picks the toolchain.
+
 ## Micro
 
 `jolt bench-micro` (`benchmark/micro.clj`) times the parser and renderer on the
@@ -191,7 +223,8 @@ status and timeout errors.
   and 64 connections and 0.37 with 96, and its rate fell as connections were
   added (46.5k to 30.9k across the cells) while http-kit's stayed at
   82.8k-98.7k. That matches the `ab` keep-alive cells below.
-- With handler work the order flips. plumeria answered more requests at
+- With handler work the order flips against http-kit's 160-thread pool.
+  plumeria answered more requests at
   every connection count in every run: 1.05x http-kit with 32 connections,
   1.12x with 64 and 1.17-1.25x with 96, with a shorter p99 in each cell.
 - Each `/wrk-work` request takes 50 ms on average, so N connections can't go
