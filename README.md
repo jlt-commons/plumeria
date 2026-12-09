@@ -61,17 +61,19 @@ HTTP/2 and HTTP/3 aren't planned: a reverse proxy in front covers them.
 ## Performance
 
 Keep-alive `/plaintext` with `ab -k` on one M-series Mac, against minimal
-Undertow and Jetty servers in the same runs (2026-12-09, jolt 0.8.34, two
-runs back to back):
+Undertow, Jetty and http-kit servers in the same runs (2026-12-09, jolt
+0.8.34, three runs back to back):
 
 | | c=10 | c=100 |
 |---|---:|---:|
-| undertow | 71.0k / 73.9k req/s | 94.3k / 87.7k req/s |
-| jetty | 58.4k / 53.2k req/s | 101.2k / 82.3k req/s |
-| plumeria | 39.3k / 43.6k req/s | 30.0k / 38.4k req/s |
+| undertow | 65.2k / 56.6k / 53.5k req/s | 87.0k / 91.1k / 88.1k req/s |
+| jetty | 50.7k / 46.4k / 53.7k req/s | 96.0k / 90.6k / 98.5k req/s |
+| http-kit | 59.2k / 41.9k / 57.4k req/s | 101.7k / 107.9k / 104.9k req/s |
+| plumeria | 41.6k / 42.0k / 40.6k req/s | 29.1k / 30.7k / 29.9k req/s |
 
-It's slower than the JVM servers, and the gap sits in plumeria's own request
-path, not in fibers. [docs/guide/performance.md](docs/guide/performance.md)
+It's slower than the JVM servers with keep-alive, most of all with 100
+clients, where it runs at about 0.29 of http-kit's rate. The gap sits in
+plumeria's own request path, not in fibers. [docs/guide/performance.md](docs/guide/performance.md)
 has the rest of the numbers and the method.
 
 ## Running the checks

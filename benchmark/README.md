@@ -1,8 +1,10 @@
 # Benchmarks
 
-Compares plumeria against two minimal JVM Ring servers running the identical
-handler, [Undertow](https://undertow.io/) (`minimal-ring-undertow/`) and
-[Jetty](https://jetty.org) (`minimal-ring-jetty/`), and optionally against
+Compares plumeria against three minimal JVM Ring servers running the identical
+handler, [Undertow](https://undertow.io/) (`minimal-ring-undertow/`),
+[Jetty](https://jetty.org) (`minimal-ring-jetty/`) and
+[http-kit](https://github.com/http-kit/http-kit) 2.9.0
+(`minimal-ring-httpkit/`), each with its shipped defaults, and optionally against
 [jolt-lang/ring-chez-adapter](https://github.com/jolt-lang/ring-chez-adapter),
 the other HTTP server on Jolt. Endpoints are `GET /plaintext` and `GET /json`,
 both fixed `Hello, World!` bodies. Workload is
@@ -25,7 +27,7 @@ of the SSE and WebSocket routes plumeria doesn't serve yet.
 jolt bench                                        # or benchmark/run.sh
 RCA=~/dev/jolt-lang/ring-chez-adapter jolt bench  # + ring-chez (:threads)
 RCA=... RCA_STRATEGY=fibers jolt bench            # + ring-chez (:fibers)
-SERVERS="plumeria" jolt bench                     # subset of undertow/jetty/plumeria/rca
+SERVERS="plumeria" jolt bench                     # subset of undertow/jetty/httpkit/plumeria/rca
 JSON=1 jolt bench                                 # add a /json pass
 BIG=1 jolt bench                                  # add the 32 MB GET and POST cells
 GZIP=1 jolt bench                                 # add the wrap-gzip ka cells
@@ -35,8 +37,8 @@ SETTLE=0 jolt bench                               # don't wait for TIME_WAIT bet
 ```
 
 Requires `ab`, `curl`, `timeout`, `lsof`, the Clojure CLI with a JDK (for the
-two references), and `jolt`. Defaults: undertow on :8080, plumeria on :8081,
-jetty on :8082, ring-chez on :8083 (a port that already has a listener is
+JVM references), and `jolt`. Defaults: undertow on :8080, plumeria on :8081,
+jetty on :8082, ring-chez on :8083, http-kit on :8085 (a port that already has a listener is
 refused up front, and only listeners this run started are killed on exit),
 `N=20000` requests (ring-chez's default; on stock macOS use `N=10000`, see
 "Ephemeral ports"), concurrency 10 and 100, plain and keep-alive (`-k`)
@@ -132,6 +134,41 @@ raise the range (`sysctl -w net.inet.ip.portrange.first=16384` on macOS), or
 read the `ka` cells, which reuse their connections. The full trace, including
 why a cell run straight after a `plain` one measures low until the entries
 expire, is in ring-chez-adapter's `benchmark/README.md`.
+
+## Findings, 2026-12-09 evening: http-kit added (jolt v0.8.34)
+
+Three runs of `N=10000 SERVERS="undertow jetty httpkit plumeria" jolt bench`
+back to back on the same 10-core M-series Mac, JDK 25 for the references,
+http-kit 2.9.0 with its shipped defaults. Host load was 3.2-6.1 across the
+three runs. plumeria is `main` at the merge of #61. Each cell is run 1 / run 2
+/ run 3, in req/s:
+
+| server | plain c=10 | ka c=10 | plain c=100 | ka c=100 |
+|---|---:|---:|---:|---:|
+| undertow | 22.8k / 21.3k / 22.7k | 65.2k / 56.6k / 53.5k | 24.8k / 29.3k / 21.9k | 87.0k / 91.1k / 88.1k |
+| jetty | 19.8k / 14.8k / 18.9k | 50.7k / 46.4k / 53.7k | 24.9k / 21.4k / 25.3k | 96.0k / 90.6k / 98.5k |
+| http-kit | 24.6k / 19.6k / 25.7k | 59.2k / 41.9k / 57.4k | 29.1k / 29.6k / 28.9k | 101.7k / 107.9k / 104.9k |
+| plumeria | 16.9k / 21.8k / 21.3k | 41.6k / 42.0k / 40.6k | 27.3k / 26.3k / 26.8k | 29.1k / 30.7k / 29.9k |
+
+- http-kit had the fastest keep-alive cell with 100 clients in all three runs,
+  101.7k-107.9k req/s, ahead of jetty (90.6k-98.5k) and undertow
+  (87.0k-91.1k). plumeria ran at 0.28-0.29 of http-kit's rate there, and the
+  ratio held in every run.
+- Keep-alive with 10 clients was closer: plumeria at 40.6k-42.0k against
+  http-kit at 57.4k and 59.2k, about 0.70. http-kit's 41.9k in run 2 is the
+  low outlier of its row, so that run's 1.00 ratio is the noise, not a tie.
+- On new connections (plain) every server lands between 14.8k and 29.6k, as
+  before, so those cells still mostly measure the host's connect rate.
+  plumeria's tail there was the shortest of the four with 100 clients: p99 of
+  9-14 ms against http-kit's 32-33 ms and jetty's 34-35 ms (max 226 ms for
+  http-kit in run 1).
+- plumeria's keep-alive c=10 cells count 9,994-9,995 of 10,000 requests on
+  kept connections. That's `:max-requests` (1000 per connection by default):
+  10 clients at 1000 requests each reach it, and the response that does
+  closes the connection.
+- Port 8084, http-kit's first pick, is taken on this Mac by a daemon run by
+  another user, which `lsof` doesn't list. `run.sh`'s preflight now asks
+  `netstat` too, and http-kit moved to 8085.
 
 ## Findings, 2026-12-09 (jolt v0.8.34, ring-chez-adapter v0.9.1-2)
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# ab benchmark matrix: plumeria against minimal Undertow and Jetty references,
+# ab benchmark matrix: plumeria against minimal Undertow, Jetty and http-kit references,
 # and against jolt-lang/ring-chez-adapter when RCA points at its checkout.
 #
-#   benchmark/run.sh                        # full matrix: undertow jetty plumeria
+#   benchmark/run.sh                        # full matrix: undertow jetty httpkit plumeria
 #   RCA=~/dev/jolt-lang/ring-chez-adapter benchmark/run.sh   # + ring-chez (:threads)
 #   RCA=... RCA_STRATEGY=fibers benchmark/run.sh             # + ring-chez (:fibers)
-#   SERVERS="plumeria" benchmark/run.sh     # subset of undertow/jetty/plumeria/rca
+#   SERVERS="plumeria" benchmark/run.sh     # subset of undertow/jetty/httpkit/plumeria/rca
 #   N=2000 C_LIST="10" benchmark/run.sh     # quick smoke run
 #   JSON=1 benchmark/run.sh                 # add a /json pass
 #   BIG=1 benchmark/run.sh                  # add the 32 MB GET and POST cells (plumeria)
@@ -32,15 +32,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UNDERTOW_DIR="$ROOT/benchmark/minimal-ring-undertow"
 JETTY_DIR="$ROOT/benchmark/minimal-ring-jetty"
+HTTPKIT_DIR="$ROOT/benchmark/minimal-ring-httpkit"
 JOLT="${JOLT:-jolt}"
 
 UNDERTOW_PORT="${UNDERTOW_PORT:-8080}"
 PLUMERIA_PORT="${PLUMERIA_PORT:-8081}"
 JETTY_PORT="${JETTY_PORT:-8082}"
 RCA_PORT="${RCA_PORT:-8083}"
+HTTPKIT_PORT="${HTTPKIT_PORT:-8085}"
 RCA="${RCA:-}"                   # ring-chez-adapter checkout; empty = not in the matrix
 RCA_STRATEGY="${RCA_STRATEGY:-threads}"
-SERVERS="${SERVERS:-undertow jetty plumeria${RCA:+ rca}}"
+SERVERS="${SERVERS:-undertow jetty httpkit plumeria${RCA:+ rca}}"
 N="${N:-20000}"
 C_LIST="${C_LIST:-10 100}"
 AB_TIMEOUT="${AB_TIMEOUT:-90}"   # per-run cap; a stalled run is reported as TIMEOUT
@@ -56,10 +58,12 @@ RCA_LABEL="ring-chez-${RCA_STRATEGY}"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/plumeria-bench.XXXXXX")"
 UNDERTOW_LOG="$LOG_DIR/undertow.log"
 JETTY_LOG="$LOG_DIR/jetty.log"
+HTTPKIT_LOG="$LOG_DIR/httpkit.log"
 PLUMERIA_LOG="$LOG_DIR/plumeria.log"
 RCA_LOG="$LOG_DIR/ring-chez.log"
 UNDERTOW_PID=""
 JETTY_PID=""
+HTTPKIT_PID=""
 PLUMERIA_PID=""
 RCA_PID=""
 BIG_FILE=""
@@ -72,16 +76,24 @@ wants() { case " $SERVERS " in *" $1 "*) return 0;; *) return 1;; esac; }
 # to bind, wait_up's curl is answered by the stranger, and the matrix measures
 # (and cleanup later kills) the wrong program.
 listener_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true; }
+# lsof only sees this user's processes; netstat sees every listener, so a
+# daemon run by another user (plasticd holds 127.0.0.1:8084 on one dev Mac)
+# is caught too. Used by preflight only: it names no pid to kill.
+port_busy() {
+  [ -n "$(listener_pids "$1")" ] ||
+    netstat -an -p tcp 2>/dev/null | grep -qE "[.:]$1 .*LISTEN" ||
+    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 "
+}
 
 preflight() {
   local name port busy=0
-  for name in undertow jetty plumeria rca; do
+  for name in undertow jetty httpkit plumeria rca; do
     wants "$name" || continue
     case "$name" in
-      undertow) port="$UNDERTOW_PORT";; jetty) port="$JETTY_PORT";;
+      undertow) port="$UNDERTOW_PORT";; jetty) port="$JETTY_PORT";; httpkit) port="$HTTPKIT_PORT";;
       plumeria) port="$PLUMERIA_PORT";; rca) port="$RCA_PORT";;
     esac
-    if [ -n "$(listener_pids "$port")" ]; then
+    if port_busy "$port"; then
       echo "port $port ($name) already has a listener (pid $(listener_pids "$port" | tr '\n' ' ')); refusing to run" >&2
       busy=1
     fi
@@ -97,6 +109,7 @@ log_for_port() {
   case "$1" in
     "$UNDERTOW_PORT") echo "$UNDERTOW_LOG";;
     "$JETTY_PORT")    echo "$JETTY_LOG";;
+    "$HTTPKIT_PORT")  echo "$HTTPKIT_LOG";;
     "$PLUMERIA_PORT") echo "$PLUMERIA_LOG";;
     "$RCA_PORT")      echo "$RCA_LOG";;
   esac
@@ -155,11 +168,13 @@ kill_port() {
 cleanup() {
   [ -n "$UNDERTOW_PID" ] && kill "$UNDERTOW_PID" 2>/dev/null || true
   [ -n "$JETTY_PID" ] && kill "$JETTY_PID" 2>/dev/null || true
+  [ -n "$HTTPKIT_PID" ] && kill "$HTTPKIT_PID" 2>/dev/null || true
   [ -n "$PLUMERIA_PID" ] && kill "$PLUMERIA_PID" 2>/dev/null || true
   [ -n "$RCA_PID" ] && kill "$RCA_PID" 2>/dev/null || true
   if [ "$STARTED" = 1 ]; then
     kill_port "$UNDERTOW_PORT"
     kill_port "$JETTY_PORT"
+    kill_port "$HTTPKIT_PORT"
     kill_port "$PLUMERIA_PORT"
     kill_port "$RCA_PORT"
   fi
@@ -302,6 +317,11 @@ if wants jetty; then
   JETTY_PID=$!
   PORTS="$PORTS $JETTY_PORT"
 fi
+if wants httpkit; then
+  (cd "$HTTPKIT_DIR" && PORT="$HTTPKIT_PORT" clojure -M:run >"$HTTPKIT_LOG" 2>&1) &
+  HTTPKIT_PID=$!
+  PORTS="$PORTS $HTTPKIT_PORT"
+fi
 if wants plumeria; then
   if [ -n "${STATIC:-}" ]; then
     # wrap-static fixtures: a 12,000-byte stylesheet (held in memory, gzip
@@ -334,6 +354,7 @@ fi
 
 if wants undertow; then wait_up "$UNDERTOW_PORT" undertow "$UNDERTOW_LOG"; fi
 if wants jetty; then wait_up "$JETTY_PORT" jetty "$JETTY_LOG"; fi
+if wants httpkit; then wait_up "$HTTPKIT_PORT" httpkit "$HTTPKIT_LOG"; fi
 if wants plumeria; then wait_up "$PLUMERIA_PORT" plumeria "$PLUMERIA_LOG"; fi
 if wants rca; then wait_up "$RCA_PORT" "$RCA_LABEL" "$RCA_LOG"; fi
 
@@ -347,6 +368,7 @@ for c in $C_LIST; do
   for mode in plain ka; do
     if wants undertow; then run_ab undertow "$UNDERTOW_PORT" "$mode" "$c"; fi
     if wants jetty; then run_ab jetty "$JETTY_PORT" "$mode" "$c"; fi
+    if wants httpkit; then run_ab httpkit "$HTTPKIT_PORT" "$mode" "$c"; fi
     if wants plumeria; then run_ab plumeria "$PLUMERIA_PORT" "$mode" "$c"; fi
     if wants rca; then run_ab "$RCA_LABEL" "$RCA_PORT" "$mode" "$c"; fi
   done
@@ -358,6 +380,7 @@ if [ -n "${JSON:-}" ]; then
   for c in $C_LIST; do
     if wants undertow; then run_ab undertow "$UNDERTOW_PORT" plain "$c" /json; fi
     if wants jetty; then run_ab jetty "$JETTY_PORT" plain "$c" /json; fi
+    if wants httpkit; then run_ab httpkit "$HTTPKIT_PORT" plain "$c" /json; fi
     if wants plumeria; then run_ab plumeria "$PLUMERIA_PORT" plain "$c" /json; fi
     if wants rca; then run_ab "$RCA_LABEL" "$RCA_PORT" plain "$c" /json; fi
   done

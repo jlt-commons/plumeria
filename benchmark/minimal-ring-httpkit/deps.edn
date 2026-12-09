@@ -1,0 +1,7 @@
+{:paths ["src"]
+ :deps
+ {http-kit/http-kit {:mvn/version "2.9.0"}
+  ring/ring-core {:mvn/version "1.15.5"}}
+ :aliases
+ {:run {:main-opts ["-m" "bench.server"]}
+  :wrk {:main-opts ["-m" "bench.wrk-server"]}}}
