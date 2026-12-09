@@ -113,11 +113,13 @@ since the connection closes. Stopping the server is unchanged: the drain
 closes sockets, and a handler still running is killed only by its own
 deadline.
 
-With `:handler-ms` on, each request's handler runs on a fiber of its own (on
-the handler pool when `:handler-pool` picks the request) and the connection
-fiber joins it with the timeout. That costs one spawn and one join per
-request, measured in [performance.md](performance.md).
-With it off there is a nil check and a map lookup per response, and nothing else.
+A request with a deadline runs its handler on a fiber of its own (on the
+handler pool when `:handler-pool` picks the request) and the connection fiber
+joins it with the timeout. That costs one spawn and one join per request,
+measured in [performance.md](performance.md). A request without one, because
+`:handler-ms` is off or its function answered nil, runs the handler as it
+would with no deadline at all, after the function's call. With the option off
+there is a nil check and a map lookup per response, and nothing else.
 
 ## Request framing
 

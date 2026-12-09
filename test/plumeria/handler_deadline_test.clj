@@ -26,7 +26,7 @@
   (try (neg? (.read (.getInputStream s))) (catch Exception _ true)))
 
 (deftest option-validation
-  (doseq [v [0 -1 1.5 "100"]]
+  (doseq [v [0 -1 1.5 "100" {"/x" 100} #{100} [100] :handler-ms 'pick-ms]]
     (is (thrown-with-msg? clojure.lang.ExceptionInfo #"^plumeria: :handler-ms"
                           (http/run-server (fn [_] {:status 200}) {:port 0 :handler-ms v}))
         (pr-str v)))
@@ -149,6 +149,37 @@
         (is (eof? s))
         (client/close s)
         @sender))))
+
+;; the same with a streamed body, which isn't read yet when the fn throws: a
+;; body that drains within the limit keeps the connection, a larger one or an
+;; unanswered 100-continue closes it
+(deftest a-bad-handler-ms-answer-with-a-streamed-body
+  (let [events (atom [])]
+    (with-server [h (fn [_] {:status 200 :body "ok"})
+                  {:stream-body true
+                   :handler-ms (fn [req] (when (= :post (:request-method req)) (throw (ex-info "boom" {}))))
+                   :on-error #(swap! events conj %)}]
+      (let [[s in] (client/open (:port h))]
+        (client/send! s "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello")
+        (is (= 500 (:status (client/read-response in))) "small body")
+        (is (= "ok" (body (req! in s "/"))) "kept after a small body")
+        (client/close s))
+      (let [[s in] (client/open (:port h))]
+        (client/send! s "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 200000\r\n\r\n")
+        (let [sender (future (try (dotimes [_ 50] (client/send! s (apply str (repeat 4000 "x"))))
+                                  (catch Exception _ nil)))]
+          (is (= 500 (:status (client/read-response in))) "large body")
+          (is (eof? s) "closed after a large body")
+          (client/close s)
+          @sender))
+      (let [[s in] (client/open (:port h))]
+        (client/send! s "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n")
+        (let [r (client/read-response in)]
+          (is (= 500 (:status r)) "100-continue")
+          (is (= "close" (client/head-value (:head r) "connection")) "100-continue closes"))
+        (is (eof? s))
+        (client/close s))
+      (is (= [:handler-threw :handler-threw :handler-threw] (mapv :type @events))))))
 
 (deftest off-runs-on-the-connection-fiber
   (doseq [[opts same?] [[{} true] [{:handler-ms 500} false] [{:handler-ms (constantly nil)} true]]]
