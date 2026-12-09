@@ -51,6 +51,17 @@
 (def ^:private status-lines
   (into {} (map (fn [s] [s (status-line s)])) (keys reasons)))
 
+(defn- checked-status
+  "`status` when it is an int in 100-599 (RFC 9110 §15), else throws ex-info
+  with :status, which the writer reports as :render-failed and answers 500.
+  A status with a reason phrase is a map hit, so the common case costs one
+  lookup."
+  [status]
+  (if (or (contains? status-lines status)
+          (and (int? status) (<= 100 status 599)))
+    status
+    (throw (ex-info (str "response :status must be an integer in 100-599, got " (pr-str status))
+                    {:status status}))))
 
 (defn- ascii-token? [^String s]
   (let [n (.length s)]
@@ -180,11 +191,12 @@
   no framing header (an HTTP/1.0 client; closing the connection ends the body,
   so the caller must pass \"close\"), and a non-negative integer sends it as
   Content-Length. A bodyless status gets no framing header whatever `framing`
-  says."
+  says. A :status that isn't an integer in 100-599 throws ex-info with
+  :status."
   ([resp connection] (render-head resp connection :chunked))
   ([resp connection framing]
    (let [{:keys [status headers]} resp
-         status (or status 200)]
+         status (checked-status (or status 200))]
      (when-not (or (#{:chunked :close} framing) (and (integer? framing) (not (neg? framing))))
        (throw (ex-info (str "render-head framing must be :chunked, :close or a non-negative integer, got "
                             (pr-str framing))
@@ -215,10 +227,11 @@
   headers, Content-Length included, and no body. A HEAD handler that skips
   building the body can give the length itself: with an empty body, its own
   Content-Length is kept. A bodyless status (see bodyless-status?) gets no body
-  and no Content-Length."
+  and no Content-Length. A :status that isn't an integer in 100-599 throws
+  ex-info with :status."
   [resp connection head?]
   (let [{:keys [status headers body]} (if (string? resp) {:status 200 :body resp} resp)
-        status   (or status 200)
+        status   (checked-status (or status 200))
         body     (cond (nil? body) (byte-array 0)
                        (bytes? body) body
                        :else (.getBytes (str body) "UTF-8"))

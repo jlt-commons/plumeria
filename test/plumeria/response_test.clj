@@ -247,8 +247,8 @@
 (deftest safe-header-loop-edges
   (is (= "HTTP/1.1 200 OK\r\nx-a: v\tw\r\nx-c: 7\r\nx-d: 1\r\nx-d: 3\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"
          (response/render {:status 200 :headers {"X-A" "v\tw" "X-B" "bad\u007F" "Bad Name" "v" :x-c 7 "X-D" ["1" "2\nx" "3"]}} "close")))
-  (is (= "HTTP/1.1 799 \r\nconnection: keep-alive\r\ncontent-length: 0\r\n\r\n"
-         (response/render {:status 799 :headers {}} "keep-alive")))
+  (is (= "HTTP/1.1 599 \r\nconnection: keep-alive\r\ncontent-length: 0\r\n\r\n"
+         (response/render {:status 599 :headers {}} "keep-alive")))
   (is (= ["x-b" "bad name" "x-d"]
          (response/dropped-headers {"X-A" "v\tw" "X-B" "bad\u007F" "Bad Name" "v" "X-D" ["1" "2\nx"]}))))
 
