@@ -26,6 +26,10 @@ plumeria ran at 0.28-0.29 of it there. With 10 clients plumeria was at about
 
 ## Against http-kit, in its own benchmark's shape
 
+These comparisons with http-kit are early: three runs each on one shared
+Mac, with client and server on the same machine. They need more runs, on
+other machines and with other http-kit settings, before anyone leans on them.
+
 `benchmark/wrk.sh` repeats http-kit's server benchmark: `wrk` with
 keep-alive, a 1280-byte body, and either no handler work or a 10-70 ms sleep
 plus a 0-20 ms busy loop per request. Three runs on 2026-12-10, req/s as the

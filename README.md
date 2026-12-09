@@ -77,7 +77,8 @@ plumeria's own request path, not in fibers. When the handler does work (http-kit
 own benchmark, a 10-70 ms sleep plus a short busy loop), plumeria answered 5-25%
 more requests than http-kit running a fixed pool of 160 threads, with a shorter
 p99. That depends on the pool: a sleeping request holds an http-kit pool
-thread, while plumeria parks it on a fiber. [docs/guide/performance.md](docs/guide/performance.md)
+thread, while plumeria parks it on a fiber. These http-kit numbers are early
+and need more runs. [docs/guide/performance.md](docs/guide/performance.md)
 has the rest of the numbers and the method.
 
 ## Running the checks

@@ -190,6 +190,10 @@ expire, is in ring-chez-adapter's `benchmark/README.md`.
 
 ## Findings, 2026-12-10: wrk in http-kit's shape (jolt v0.8.34)
 
+These comparisons with http-kit are early: three runs each on one shared
+Mac, with client and server on the same machine. They need more runs, on
+other machines and with other http-kit settings, before anyone leans on them.
+
 Three runs of `benchmark/wrk.sh` back to back on the same 10-core M-series
 Mac, `wrk` 4.2.0 with 3 threads, 10 s warm-up, 41 s per cell, http-kit 2.9.0
 on a fixed pool of 160 threads. Host load was 10.1 at the start and 15-18 by
