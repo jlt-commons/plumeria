@@ -1,8 +1,10 @@
 # Benchmarks
 
-Compares plumeria against two minimal JVM Ring servers running the identical
-handler, [Undertow](https://undertow.io/) (`minimal-ring-undertow/`) and
-[Jetty](https://jetty.org) (`minimal-ring-jetty/`), and optionally against
+Compares plumeria against three minimal JVM Ring servers running the identical
+handler, [Undertow](https://undertow.io/) (`minimal-ring-undertow/`),
+[Jetty](https://jetty.org) (`minimal-ring-jetty/`) and
+[http-kit](https://github.com/http-kit/http-kit) 2.9.0
+(`minimal-ring-httpkit/`), each with its shipped defaults, and optionally against
 [jolt-lang/ring-chez-adapter](https://github.com/jolt-lang/ring-chez-adapter),
 the other HTTP server on Jolt. Endpoints are `GET /plaintext` and `GET /json`,
 both fixed `Hello, World!` bodies. Workload is
@@ -25,7 +27,7 @@ of the SSE and WebSocket routes plumeria doesn't serve yet.
 jolt bench                                        # or benchmark/run.sh
 RCA=~/dev/jolt-lang/ring-chez-adapter jolt bench  # + ring-chez (:threads)
 RCA=... RCA_STRATEGY=fibers jolt bench            # + ring-chez (:fibers)
-SERVERS="plumeria" jolt bench                     # subset of undertow/jetty/plumeria/rca
+SERVERS="plumeria" jolt bench                     # subset of undertow/jetty/httpkit/plumeria/rca
 JSON=1 jolt bench                                 # add a /json pass
 BIG=1 jolt bench                                  # add the 32 MB GET and POST cells
 GZIP=1 jolt bench                                 # add the wrap-gzip ka cells
@@ -35,8 +37,8 @@ SETTLE=0 jolt bench                               # don't wait for TIME_WAIT bet
 ```
 
 Requires `ab`, `curl`, `timeout`, `lsof`, the Clojure CLI with a JDK (for the
-two references), and `jolt`. Defaults: undertow on :8080, plumeria on :8081,
-jetty on :8082, ring-chez on :8083 (a port that already has a listener is
+JVM references), and `jolt`. Defaults: undertow on :8080, plumeria on :8081,
+jetty on :8082, ring-chez on :8083, http-kit on :8085 (a port that already has a listener is
 refused up front, and only listeners this run started are killed on exit),
 `N=20000` requests (ring-chez's default; on stock macOS use `N=10000`, see
 "Ephemeral ports"), concurrency 10 and 100, plain and keep-alive (`-k`)
@@ -87,6 +89,59 @@ and `Content-Encoding`, so a variant that stops compressing shows up there.
 Only `/page-gz` goes through middleware, which leaves the main table
 measuring bare handlers.
 
+## wrk, in http-kit's own shape
+
+`benchmark/wrk.sh` repeats http-kit's server benchmark
+(`test/org/httpkit/benchmark/server.clj` in its repo) against plumeria. It
+uses `wrk` with keep-alive and a 1280-byte body, and two loads: `/wrk` with
+no handler work, and `/wrk-work`, which sleeps 10-70 ms and then busy-loops
+0-20 ms, http-kit's "work" profile. The servers are `examples/wrk_server.clj`
+and `minimal-ring-httpkit/src/bench/wrk_server.clj`, one handler on each.
+http-kit gets the fixed pool its benchmark picks for the core count (16
+threads per core, queue 65536), and `wrk` gets a third of the cores as
+threads, also http-kit's formula. plumeria runs with its defaults.
+
+```sh
+benchmark/wrk.sh                                  # conns 32 64 96, 10 s warm-up, 41 s runs
+SERVERS="plumeria" CONNS="64" benchmark/wrk.sh
+CONNS="64" WARMUP=3s DURATION=8s benchmark/wrk.sh # quick look
+```
+
+`benchmark/wrk-report.lua` prints one line per run with p99.9, which `wrk
+--latency` doesn't show. Needs `wrk` (`brew install wrk`).
+
+## WebSocket: echo and slow consumers
+
+`benchmark/ws.sh` runs `benchmark/ws_server.clj` (a script, run with `jolt
+run` against any plumeria checkout) and `minimal-ring-httpkit`'s
+`bench.ws-server` on http-kit 2.9.0. The client is `benchmark/wsbench`, a Go
+port of http-kit's `test/go/wsbench.go` from the retired
+`code.google.com/p/go.net/websocket` to `golang.org/x/net/websocket`, with its
+`-c`, `-n` and `-m` flags kept.
+
+```sh
+benchmark/ws.sh echo    # 100 conns, 200000 messages of 512 bytes, /ws/echo and /ws/echo-async
+benchmark/ws.sh flood   # 10 clients that never read; 64 KiB pushed to each every ms for 60 s
+
+# compare plumeria builds, e.g. before :max-queued-bytes
+git worktree add --detach /tmp/plumeria-precap 59afabb
+PLUMERIA_DIRS="precap=/tmp/plumeria-precap plumeria=$PWD" benchmark/ws.sh flood
+```
+
+`echo` starts every server once and rotates their order each round. `flood`
+starts a fresh server per cell, samples its RSS and a `/plaintext` request
+every second, and stops a server early once its RSS passes `RSS_LIMIT_MB`
+(4096), so an unbounded queue can't take the machine down. http-kit runs the
+flood twice: as is, and with the guard its `queued-bytes` docstring
+recommends (skip a push while more than 16 MiB wait).
+
+The flood sends a new 64 KiB array each time, as an app making a fresh
+update would. Before the cap plumeria queued the message object itself, so
+a reused buffer would have hidden its growth.
+
+Needs Go 1.22 or later: Go 1.21 links binaries that macOS 26 refuses to load
+(`missing LC_UUID`). `GO=/path/to/go` picks the toolchain.
+
 ## Micro
 
 `jolt bench-micro` (`benchmark/micro.clj`) times the parser and renderer on the
@@ -132,6 +187,96 @@ raise the range (`sysctl -w net.inet.ip.portrange.first=16384` on macOS), or
 read the `ka` cells, which reuse their connections. The full trace, including
 why a cell run straight after a `plain` one measures low until the entries
 expire, is in ring-chez-adapter's `benchmark/README.md`.
+
+## Findings, 2026-12-10: wrk in http-kit's shape (jolt v0.8.34)
+
+These comparisons with http-kit are early: three runs each on one shared
+Mac, with client and server on the same machine. They need more runs, on
+other machines and with other http-kit settings, before anyone leans on them.
+
+Three runs of `benchmark/wrk.sh` back to back on the same 10-core M-series
+Mac, `wrk` 4.2.0 with 3 threads, 10 s warm-up, 41 s per cell, http-kit 2.9.0
+on a fixed pool of 160 threads. Host load was 10.1 at the start and 15-18 by
+the end, partly the busy loops of `/wrk-work` itself, so these numbers are
+noisier than the `ab` runs below. Every cell had zero connect, read, write,
+status and timeout errors.
+
+`/wrk`, no handler work, req/s as run 1 / run 2 / run 3, and p99 / p99.9 across the three runs in ms:
+
+| server | conns | req/s | p99 | p99.9 |
+|---|---:|---:|---:|---:|
+| http-kit | 32 | 92,740 / 94,653 / 98,662 | 0.7-2.0 | 2.4-8.3 |
+| plumeria | 32 | 46,497 / 41,772 / 44,102 | 2.7-7.5 | 10.2-17.1 |
+| http-kit | 64 | 87,675 / 96,809 / 90,717 | 1.4-2.9 | 3.6-47.8 |
+| plumeria | 64 | 40,247 / 40,570 / 38,260 | 6.7-9.3 | 12.6-37.0 |
+| http-kit | 96 | 98,500 / 82,817 / 95,235 | 1.9-7.4 | 2.7-25.3 |
+| plumeria | 96 | 36,076 / 30,920 / 35,363 | 11.4-23.6 | 17.0-42.1 |
+
+`/wrk-work`, sleep 10-70 ms then busy-loop 0-20 ms, req/s as run 1 / run 2 / run 3, and p99 / p99.9 across the three runs in ms:
+
+| server | conns | req/s | p99 | p99.9 |
+|---|---:|---:|---:|---:|
+| http-kit | 32 | 571 / 570 / 565 | 88.0-91.6 | 92.1-133.6 |
+| plumeria | 32 | 598 / 599 / 595 | 85.2-86.0 | 89.1-89.3 |
+| http-kit | 64 | 1,070 / 1,065 / 1,070 | 101.0-103.6 | 117.3-125.4 |
+| plumeria | 64 | 1,195 / 1,197 / 1,202 | 88.5-89.0 | 94.2-100.1 |
+| http-kit | 96 | 1,412 / 1,393 / 1,381 | 126.3-133.3 | 150.4-173.6 |
+| plumeria | 96 | 1,655 / 1,738 / 1,728 | 91.8-100.5 | 99.0-131.0 |
+
+- With no handler work, plumeria ran at 0.42-0.50 of http-kit's rate with 32
+  and 64 connections and 0.37 with 96, and its rate fell as connections were
+  added (46.5k to 30.9k across the cells) while http-kit's stayed at
+  82.8k-98.7k. That matches the `ab` keep-alive cells below.
+- With handler work the order flips against http-kit's 160-thread pool.
+  plumeria answered more requests at
+  every connection count in every run: 1.05x http-kit with 32 connections,
+  1.12x with 64 and 1.17-1.25x with 96, with a shorter p99 in each cell.
+- Each `/wrk-work` request takes 50 ms on average, so N connections can't go
+  past N / 0.05 req/s. plumeria reached 0.93-0.94 of that ceiling with 32 and
+  64 connections and 0.86-0.91 with 96; http-kit reached 0.88-0.89, 0.83-0.84
+  and 0.72-0.74.
+- Why isn't measured yet. The likely difference is where the sleep happens:
+  plumeria's `Thread/sleep` parks the connection's fiber, while http-kit
+  holds one of its 160 pool threads for the whole request. Profile before
+  treating that as the cause.
+- The busy loop counts wall-clock time, as in http-kit's original, so under
+  CPU contention a request burns less CPU than its nominal 0-20 ms. That
+  holds for both servers.
+
+## Findings, 2026-12-09 evening: http-kit added (jolt v0.8.34)
+
+Three runs of `N=10000 SERVERS="undertow jetty httpkit plumeria" jolt bench`
+back to back on the same 10-core M-series Mac, JDK 25 for the references,
+http-kit 2.9.0 with its shipped defaults. Host load was 3.2-6.1 across the
+three runs. plumeria is `main` at the merge of #61. Each cell is run 1 / run 2
+/ run 3, in req/s:
+
+| server | plain c=10 | ka c=10 | plain c=100 | ka c=100 |
+|---|---:|---:|---:|---:|
+| undertow | 22.8k / 21.3k / 22.7k | 65.2k / 56.6k / 53.5k | 24.8k / 29.3k / 21.9k | 87.0k / 91.1k / 88.1k |
+| jetty | 19.8k / 14.8k / 18.9k | 50.7k / 46.4k / 53.7k | 24.9k / 21.4k / 25.3k | 96.0k / 90.6k / 98.5k |
+| http-kit | 24.6k / 19.6k / 25.7k | 59.2k / 41.9k / 57.4k | 29.1k / 29.6k / 28.9k | 101.7k / 107.9k / 104.9k |
+| plumeria | 16.9k / 21.8k / 21.3k | 41.6k / 42.0k / 40.6k | 27.3k / 26.3k / 26.8k | 29.1k / 30.7k / 29.9k |
+
+- http-kit had the fastest keep-alive cell with 100 clients in all three runs,
+  101.7k-107.9k req/s, ahead of jetty (90.6k-98.5k) and undertow
+  (87.0k-91.1k). plumeria ran at 0.28-0.29 of http-kit's rate there, and the
+  ratio held in every run.
+- Keep-alive with 10 clients was closer: plumeria at 40.6k-42.0k against
+  http-kit at 57.4k and 59.2k, about 0.70. http-kit's 41.9k in run 2 is the
+  low outlier of its row, so that run's 1.00 ratio is the noise, not a tie.
+- On new connections (plain) every server lands between 14.8k and 29.6k, as
+  before, so those cells still mostly measure the host's connect rate.
+  plumeria's tail there was the shortest of the four with 100 clients: p99 of
+  9-14 ms against http-kit's 32-33 ms and jetty's 34-35 ms (max 226 ms for
+  http-kit in run 1).
+- plumeria's keep-alive c=10 cells count 9,994-9,995 of 10,000 requests on
+  kept connections. That's `:max-requests` (1000 per connection by default):
+  10 clients at 1000 requests each reach it, and the response that does
+  closes the connection.
+- Port 8084, http-kit's first pick, is taken on this Mac by a daemon run by
+  another user, which `lsof` doesn't list. `run.sh`'s preflight now asks
+  `netstat` too, and http-kit moved to 8085.
 
 ## Findings, 2026-12-09 (jolt v0.8.34, ring-chez-adapter v0.9.1-2)
 

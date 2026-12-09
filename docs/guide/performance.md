@@ -1,26 +1,55 @@
 # Performance
 
-`jolt bench` runs ApacheBench (`ab`) against plumeria and two minimal JVM Ring
-servers, Undertow and Jetty, all on the same bare handler, and optionally
+`jolt bench` runs ApacheBench (`ab`) against plumeria and three minimal JVM Ring
+servers, Undertow, Jetty and http-kit, all on the same bare handler, and optionally
 against [ring-chez-adapter](https://github.com/jolt-lang/ring-chez-adapter),
 the other HTTP server on Jolt. [`benchmark/README.md`](https://github.com/jlt-commons/plumeria/blob/main/benchmark/README.md)
 has the method, the caveats and every run so far.
 
 ## Latest run
 
-2026-12-09, jolt 0.8.34, one M-series Mac with `ab` on the same machine,
-`ab -n 10000`, two runs back to back at host load 3.4 to 8, req/s as first
-run / second run:
+2026-12-09 evening, jolt 0.8.34, one 10-core M-series Mac with `ab` on the
+same machine, `ab -n 10000`, three runs back to back at host load 3.2 to 6.1,
+http-kit 2.9.0 with its shipped defaults, req/s as run 1 / run 2 / run 3:
 
 | server | plain c=10 | keep-alive c=10 | plain c=100 | keep-alive c=100 |
 |---|---:|---:|---:|---:|
-| undertow | 23.9k / 21.4k | 71.0k / 73.9k | 24.6k / 24.8k | 94.3k / 87.7k |
-| jetty | 19.6k / 20.0k | 58.4k / 53.2k | 25.8k / 26.2k | 101.2k / 82.3k |
-| plumeria | 21.7k / 21.3k | 39.3k / 43.6k | 26.0k / 26.0k | 30.0k / 38.4k |
-| ring-chez-adapter `:threads` | 22.8k / 24.2k | 85.4k / 96.8k | 24.7k / 25.8k | 3.4k / 1.1k |
+| undertow | 22.8k / 21.3k / 22.7k | 65.2k / 56.6k / 53.5k | 24.8k / 29.3k / 21.9k | 87.0k / 91.1k / 88.1k |
+| jetty | 19.8k / 14.8k / 18.9k | 50.7k / 46.4k / 53.7k | 24.9k / 21.4k / 25.3k | 96.0k / 90.6k / 98.5k |
+| http-kit | 24.6k / 19.6k / 25.7k | 59.2k / 41.9k / 57.4k | 29.1k / 29.6k / 28.9k | 101.7k / 107.9k / 104.9k |
+| plumeria | 16.9k / 21.8k / 21.3k | 41.6k / 42.0k / 40.6k | 27.3k / 26.3k / 26.8k | 29.1k / 30.7k / 29.9k |
 
-plumeria's keep-alive rate with 10 clients is up from 35.5k on 2026-11-29.
-With 100 clients the two runs spread too far to say whether it moved.
+http-kit had the fastest keep-alive cell with 100 clients in every run, and
+plumeria ran at 0.28-0.29 of it there. With 10 clients plumeria was at about
+0.70 of http-kit. The earlier run that day, with ring-chez-adapter, is in
+`benchmark/README.md`.
+
+## Against http-kit, in its own benchmark's shape
+
+These comparisons with http-kit are early: three runs each on one shared
+Mac, with client and server on the same machine. They need more runs, on
+other machines and with other http-kit settings, before anyone leans on them.
+
+`benchmark/wrk.sh` repeats http-kit's server benchmark: `wrk` with
+keep-alive, a 1280-byte body, and either no handler work or a 10-70 ms sleep
+plus a 0-20 ms busy loop per request. Three runs on 2026-12-10, req/s as the
+range across runs:
+
+| load | conns | http-kit | plumeria |
+|---|---:|---:|---:|
+| no work | 32 | 92.7k-98.7k | 41.8k-46.5k |
+| no work | 96 | 82.8k-98.5k | 30.9k-36.1k |
+| work | 32 | 565-571 | 595-599 |
+| work | 96 | 1,381-1,412 | 1,655-1,738 |
+
+With no handler work plumeria runs at 0.37-0.50 of http-kit. Once the handler
+sleeps and computes, plumeria answered 5-25% more requests than http-kit with a
+shorter p99, and the gap grew with the connection count. http-kit ran a fixed
+pool of 160 threads there, the size its own benchmark picks for 10 cores, and
+a sleeping request holds one of them; plumeria parks the request's fiber
+instead. Read the result as plumeria against that pool, not against http-kit
+in general. The 64-connection
+rows and the method are in `benchmark/README.md`.
 
 Rows compare only within one run on one machine. A plain request opens a new
 connection, and every server reaches about the same rate there, so the plain
