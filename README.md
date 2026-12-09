@@ -61,13 +61,14 @@ HTTP/2 and HTTP/3 aren't planned: a reverse proxy in front covers them.
 ## Performance
 
 Keep-alive `/plaintext` with `ab -k` on one M-series Mac, against minimal
-Undertow and Jetty servers in the same run (2026-11-29, jolt 0.8.31):
+Undertow and Jetty servers in the same runs (2026-12-09, jolt 0.8.34, two
+runs back to back):
 
 | | c=10 | c=100 |
 |---|---:|---:|
-| undertow | 65.7k req/s | 90.9k req/s |
-| jetty | 40.6k req/s | 74.5k req/s |
-| plumeria | 35.5k req/s | 32.1k req/s |
+| undertow | 71.0k / 73.9k req/s | 94.3k / 87.7k req/s |
+| jetty | 58.4k / 53.2k req/s | 101.2k / 82.3k req/s |
+| plumeria | 39.3k / 43.6k req/s | 30.0k / 38.4k req/s |
 
 It's slower than the JVM servers, and the gap sits in plumeria's own request
 path, not in fibers. [docs/guide/performance.md](docs/guide/performance.md)

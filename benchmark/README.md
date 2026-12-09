@@ -133,6 +133,34 @@ read the `ka` cells, which reuse their connections. The full trace, including
 why a cell run straight after a `plain` one measures low until the entries
 expire, is in ring-chez-adapter's `benchmark/README.md`.
 
+## Findings, 2026-12-09 (jolt v0.8.34, ring-chez-adapter v0.9.1-2)
+
+Two runs of `N=10000 RCA=... jolt bench` on the same M-series Mac, back to
+back, with JDK 25 for the references. Host load was 3.4-3.8 through the first
+run and climbed to 8.0 by the end of the second, when other work on the
+machine picked up. plumeria is `main` at the merge of #59. Each cell is
+first run / second run, in req/s:
+
+| server | plain c=10 | ka c=10 | plain c=100 | ka c=100 |
+|---|---:|---:|---:|---:|
+| undertow | 23.9k / 21.4k | 71.0k / 73.9k | 24.6k / 24.8k | 94.3k / 87.7k |
+| jetty | 19.6k / 20.0k | 58.4k / 53.2k | 25.8k / 26.2k | 101.2k / 82.3k |
+| plumeria | 21.7k / 21.3k | 39.3k / 43.6k | 26.0k / 26.0k | 30.0k / 38.4k |
+| ring-chez `:threads` | 22.8k / 24.2k | 85.4k / 96.8k | 24.7k / 25.8k | 3.4k / 1.1k |
+
+- plumeria keep-alive with 10 clients read 39.3k and 43.6k, up from 35.5k on
+  2026-11-29, and its share of undertow's rate went from 0.54 to 0.55-0.59.
+  With 100 clients the two runs disagree too much to call (30.0k and 38.4k,
+  against 32.1k before), so that cell needs more runs on a quiet host.
+- The JVM servers read higher than on 2026-11-29 as well (jetty ka c=10 53-58k
+  against 40.6k), which fits the lower host load more than any change of
+  theirs. Compare plumeria with the same run's undertow, not with older rows.
+- The plain cells all fall between 19.6k and 26.2k. They still mostly measure
+  the host's connect rate, though plumeria no longer trails there.
+- ring-chez `:threads` ka c=100 is still the outlier (3.4k and 1.1k, max
+  latency 2.8 s and 8.6 s, about 2,000 of 10,000 requests on new
+  connections), while its ka c=10 cell is again the fastest in the table.
+
 ## Findings, 2026-11-29 (jolt v0.8.31, ring-chez-adapter v0.9.1-2)
 
 One run of `N=10000 RCA=... BIG=1 GZIP=1 TLS=1 jolt bench` on the same
