@@ -37,3 +37,9 @@ sits under Unreleased; pin a commit until the first tag.
 - A response `:status` outside 100-599, or one that isn't an integer, now
   answers 500 and reaches `:on-error` as `:render-failed`. Before, a number
   like 99999 went out as an invalid status line.
+- A WebSocket's async send queue is bounded by `:max-queued-bytes` (16 MiB).
+  Before, a handler sending faster than a slow client read grew it until
+  `:write-ms` closed the socket. This changes behaviour: past the cap a send
+  is refused and calls its `fail`, where before it waited. The first
+  refusal per socket reaches `:on-error` as `:websocket-send-refused`, and
+  `plumeria.websocket/queued-bytes` reads the backlog.

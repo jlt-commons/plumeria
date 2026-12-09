@@ -35,6 +35,18 @@ out in the order they were made, and a send after the close throws
 connection's fiber one at a time, so a slow `on-message` holds up pings and
 closes. Hand long work to a fiber of its own.
 
+Async sends wait in a queue while the socket's earlier writes go out, so a
+client that reads slowly makes it grow. Once more than `:max-queued-bytes`
+are waiting, a send is refused and its `fail` gets an `ex-info` with
+`:queued`, `:bytes` and `:max-queued-bytes`, which the app can take as a
+sign to skip updates or close a slow client. A send to an empty queue is
+always taken, so one message larger than the cap still goes out alone.
+The first refusal on a socket also reaches `:on-error` as
+`:websocket-send-refused`, so a `fail` callback that does nothing doesn't
+hide the drops. `(plumeria.websocket/queued-bytes socket)` answers how many
+bytes are waiting right now, so an app can skip an update to a slow client
+before the cap refuses it.
+
 Options go under `:websocket` in `run-server`'s map:
 
 | option | default | |
@@ -43,6 +55,7 @@ Options go under `:websocket` in `run-server`'s map:
 | `:max-message` | 8388608 | a message over this across fragments is refused (1009) |
 | `:ping-ms` | 30000 | a read that waits this long sends a ping; a second one closes (1001, `on-close` 1006) |
 | `:close-ms` | 2000 | how long the server waits for the peer's close frame after sending its own |
+| `:max-queued-bytes` | 16777216 | bytes of async sends waiting to be written; past it a send calls its `fail` |
 
 Unmasked client frames, unknown opcodes, reserved bits and bad control frames
 close with 1002, invalid UTF-8 text with 1007, and a listener callback that
