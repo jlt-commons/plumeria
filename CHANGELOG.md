@@ -37,3 +37,6 @@ sits under Unreleased; pin a commit until the first tag.
 - A response `:status` outside 100-599, or one that isn't an integer, now
   answers 500 and reaches `:on-error` as `:render-failed`. Before, a number
   like 99999 went out as an invalid status line.
+- A WebSocket's async send queue is bounded by `:max-queued-bytes` (16 MiB).
+  Before, a handler sending faster than a slow client read grew it until
+  `:write-ms` closed the socket. Past the cap a send calls its `fail`.

@@ -208,6 +208,8 @@
 (def ^:const MAX-MESSAGE 8388608)
 (def ^:const PING-MS 30000)
 (def ^:const CLOSE-MS 2000)
+;; bytes queued by send-async and not yet written; two full messages
+(def ^:const MAX-QUEUED-BYTES 16777216)
 
 (defn- bb->bytes ^bytes [^ByteBuffer bb]
   (let [d (.duplicate bb) arr (byte-array (.remaining d))]
@@ -250,15 +252,22 @@
 ;; which Jolt keeps correct. :sent is the close [code reason] the server sent.
 (declare send-async!)
 
-(defrecord WsSocket [lock state send! client close-ms sent async-q]
+(defn- message-frame
+  "[opcode payload] for a message: text for a String, binary for a ByteBuffer
+  or a byte array."
+  [message]
+  (cond
+    (string? message) [OP-TEXT (.getBytes ^String message "UTF-8")]
+    (instance? ByteBuffer message) [OP-BINARY (bb->bytes message)]
+    (bytes? message) [OP-BINARY message]
+    :else (throw (IllegalArgumentException. "send takes a String or a ByteBuffer"))))
+
+(defrecord WsSocket [lock state send! client close-ms sent async-q max-queued]
   p/Socket
   (-open? [_] (= :open @state))
   (-send [this message]
-    (cond
-      (string? message) (send-frame! this OP-TEXT (.getBytes ^String message "UTF-8"))
-      (instance? ByteBuffer message) (send-frame! this OP-BINARY (bb->bytes message))
-      (bytes? message) (send-frame! this OP-BINARY message)
-      :else (throw (IllegalArgumentException. "send takes a String or a ByteBuffer"))))
+    (let [[op payload] (message-frame message)]
+      (send-frame! this op payload)))
   (-ping [this data] (send-frame! this OP-PING (data-bytes data)))
   (-pong [this data] (send-frame! this OP-PONG (data-bytes data)))
   (-close [this code reason] (close! this (or code 1000) (or reason "")))
@@ -267,7 +276,7 @@
 
 (defn- next-async!
   "Take the next queued send off `async-q`, or mark the worker as stopped
-  when the queue is empty. Answers [m ok ko] or nil."
+  when the queue is empty. Answers [op payload ok ko] or nil."
   [async-q]
   (let [[old _] (swap-vals! async-q (fn [{:keys [items] :as q}]
                                       (if (seq items)
@@ -276,25 +285,49 @@
     (peek (:items old))))
 
 (defn- deliver-async!
-  "Send one queued message and report the outcome to its callbacks."
-  [ws [m ok ko]]
-  (let [r (try (p/-send ws m) nil (catch Throwable e e))]
+  "Send one queued frame, take its bytes off the queued count, then report
+  the outcome to its callbacks."
+  [{:keys [async-q] :as ws} [op ^bytes payload ok ko]]
+  (let [r (try (send-frame! ws op payload) nil (catch Throwable e e))]
+    (swap! async-q update :queued - (alength payload))
     (try (if r (ko r) (ok)) (catch Throwable _ nil))))
+
+(defn- refuse-async!
+  "Call a send's `fail` with `e`, outside the queue's swap."
+  [fail e]
+  (try (fail e) (catch Throwable _ nil))
+  nil)
 
 (defn- send-async!
   "Queue a send; one worker fiber per socket drains the queue in order, so
-  async sends arrive in the order they were made."
-  [{:keys [async-q] :as ws} message succeed fail]
-  (let [[old _] (swap-vals! async-q (fn [{:keys [items running?]}]
-                                      {:items (conj items [message succeed fail]) :running? true}))]
-    (when-not (:running? old)
-      (fib/spawn
-       (fn []
-         (loop []
-           (when-let [item (next-async! async-q)]
-             (deliver-async! ws item)
-             (recur))))))
-    nil))
+  async sends arrive in the order they were made. Past `max-queued` bytes
+  waiting to be written, a send is refused: `fail` gets an ex-info with
+  :queued, :bytes and :max-queued-bytes. A send to an empty queue is always
+  taken, so a message larger than the cap can still go out alone."
+  [{:keys [async-q max-queued] :as ws} message succeed fail]
+  (let [frame (try (message-frame message) (catch IllegalArgumentException e e))]
+    (if (instance? Throwable frame)
+      (refuse-async! fail frame)
+      (let [[op ^bytes payload] frame
+            n (alength payload)
+            [old new] (swap-vals! async-q
+                                  (fn [{:keys [items queued] :as q}]
+                                    (if (and (pos? queued) (> (+ queued n) max-queued))
+                                      q
+                                      {:items (conj items [op payload succeed fail])
+                                       :queued (+ queued n) :running? true})))]
+        (cond
+          (identical? old new)
+          (refuse-async! fail (ex-info "websocket send queue is full"
+                                       {:queued (:queued old) :bytes n :max-queued-bytes max-queued}))
+          (not (:running? old))
+          (do (fib/spawn
+               (fn []
+                 (loop []
+                   (when-let [item (next-async! async-q)]
+                     (deliver-async! ws item)
+                     (recur)))))
+              nil))))))
 
 (defn- send-frame!
   "Write one frame while the socket is open; throws IOException otherwise or
@@ -617,10 +650,11 @@
   [req resp {:keys [rdr send! client window ws-atom opts report]}]
   (let [l     (:ring.websocket/listener resp)
         o     (merge {:max-frame MAX-FRAME :max-message MAX-MESSAGE :ping-ms PING-MS
-                      :close-ms CLOSE-MS}
+                      :close-ms CLOSE-MS :max-queued-bytes MAX-QUEUED-BYTES}
                      (:websocket opts))
         ws    (->WsSocket (Object.) (atom :open) send! client (:close-ms o) (atom nil)
-                          (atom {:items clojure.lang.PersistentQueue/EMPTY :running? false}))
+                          (atom {:items clojure.lang.PersistentQueue/EMPTY :running? false :queued 0})
+                          (:max-queued-bytes o))
         once  (atom false)
         close-cb (fn [[code reason]]
                    (when (compare-and-set! once false true)

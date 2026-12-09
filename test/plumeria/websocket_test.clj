@@ -436,6 +436,34 @@
         (client/close s))
       (finally ((:stop h))))))
 
+(deftest a-client-that-stops-reading-fills-the-send-queue
+  (let [sock (promise)
+        h (serve {:on-open (fn [s] (deliver sock s))} {:websocket {:max-queued-bytes 65536}})
+        msg (apply str (repeat 32768 "x"))
+        oks (atom 0) fails (atom [])]
+    (try
+      (let [[s] (client/ws-open (:port h) "/")]       ; never reads
+        (dotimes [_ 400] (wp/-send-async @sock msg #(swap! oks inc) #(swap! fails conj %)))
+        (is (wait-for #(seq @fails) 3000))
+        (is (< (count @fails) 400))
+        (is (= 65536 (:max-queued-bytes (ex-data (first @fails)))))
+        (client/close s))
+      (finally ((:stop h) 100)))))
+
+(deftest a-message-over-the-cap-goes-out-when-the-queue-is-empty
+  (let [sock (promise)
+        h (serve {:on-open (fn [s] (deliver sock s))} {:websocket {:max-queued-bytes 1024}})
+        msg (apply str (repeat 4096 "y"))]
+    (try
+      (let [[s in] (client/ws-open (:port h) "/")]
+        (dotimes [_ 2]
+          (let [done (promise)]
+            (wp/-send-async @sock msg #(deliver done :ok) #(deliver done %))
+            (is (= :ok (deref done 3000 :hung)))
+            (is (= msg (text (:payload (client/ws-read in)))))))
+        (client/close s))
+      (finally ((:stop h))))))
+
 (deftest a-long-close-reason-is-cut-on-a-character
   (let [b (#'ws/close-payload 1000 (apply str (repeat 70 "é")))]
     (is (<= (alength b) 125))
