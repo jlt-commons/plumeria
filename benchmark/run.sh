@@ -82,7 +82,8 @@ listener_pids() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null || true; }
 port_busy() {
   [ -n "$(listener_pids "$1")" ] ||
     netstat -an -p tcp 2>/dev/null | grep -qE "[.:]$1 .*LISTEN" ||
-    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 "
+    netstat -ltn 2>/dev/null | grep -qE "[.:]$1 " ||
+    ss -ltn 2>/dev/null | grep -qE "[.:]$1 "
 }
 
 preflight() {
@@ -159,10 +160,22 @@ diagnose() { # port mode
 # this script started (the JVM ones are grandchildren of the subshell, so the
 # PID kill above doesn't reach them). A client socket that happens to use the
 # port number is never touched.
+# a JVM takes a moment to exit after SIGTERM: wait for the port to free,
+# then SIGKILL, so the next script's port check doesn't find it still bound
+wait_port_free() {
+  local i pids
+  for i in $(seq 1 100); do
+    [ -z "$(listener_pids "$1")" ] && return 0
+    sleep 0.1
+  done
+  pids="$(listener_pids "$1")"
+  [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
+}
 kill_port() {
   local pids
   pids="$(listener_pids "$1")"
   [ -n "$pids" ] && kill $pids 2>/dev/null || true
+  wait_port_free "$1"
 }
 
 cleanup() {
