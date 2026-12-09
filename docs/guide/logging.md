@@ -51,6 +51,7 @@ event map to `:on-error`:
 | `:async-timeout` | an async handler didn't answer within `:async-timeout-ms` |
 | `:handler-timeout` | a sync handler ran past `:handler-ms` and was killed; the client got a `503`. Has `:request` and `:handler-ms` |
 | `:websocket-threw` | a websocket listener callback threw |
+| `:websocket-send-refused` | an async send went past `:max-queued-bytes`, reported once per socket, with `:queued`, `:bytes` and `:max-queued-bytes` |
 | `:tls-handshake-failed`, `:tls-reload-failed`, `:tls-reload-disabled` | see [https.md](https.md) |
 | `:acme-issued` | a certificate was issued and is now serving; has `:domains` and `:not-after` |
 | `:acme-failed` | an order failed and will be retried; has `:step`, `:problem`, `:not-after`, `:retry-in-ms` and sometimes `:hint` |

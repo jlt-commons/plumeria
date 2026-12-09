@@ -41,6 +41,11 @@ are waiting, a send is refused and its `fail` gets an `ex-info` with
 `:queued`, `:bytes` and `:max-queued-bytes`, which the app can take as a
 sign to skip updates or close a slow client. A send to an empty queue is
 always taken, so one message larger than the cap still goes out alone.
+The first refusal on a socket also reaches `:on-error` as
+`:websocket-send-refused`, so a `fail` callback that does nothing doesn't
+hide the drops. `(plumeria.websocket/queued-bytes socket)` answers how many
+bytes are waiting right now, so an app can skip an update to a slow client
+before the cap refuses it.
 
 Options go under `:websocket` in `run-server`'s map:
 

@@ -464,6 +464,47 @@
         (client/close s))
       (finally ((:stop h))))))
 
+(deftest a-refused-send-is-reported-once-per-socket
+  (let [sock (promise) events (atom [])
+        h (serve {:on-open (fn [s] (deliver sock s))}
+                 {:websocket {:max-queued-bytes 65536}
+                  :on-error (fn [e] (swap! events conj e))})
+        msg (apply str (repeat 32768 "x"))
+        fails (atom 0)]
+    (try
+      (let [[s] (client/ws-open (:port h) "/")]       ; never reads
+        (dotimes [_ 400] (wp/-send-async @sock msg (fn []) (fn [_] (swap! fails inc))))
+        (is (wait-for #(> @fails 1) 3000))
+        (let [refused (filterv #(= :websocket-send-refused (:type %)) @events)]
+          (is (= 1 (count refused)))
+          (is (= 65536 (:max-queued-bytes (first refused))))
+          (is (= "/" (get-in (first refused) [:request :uri]))))
+        (client/close s))
+      (finally ((:stop h) 100)))))
+
+(deftest queued-bytes-counts-what-waits-to-be-written
+  (testing "a client that stops reading: above 0, never past the cap"
+    (let [sock (promise)
+          h (serve {:on-open (fn [s] (deliver sock s))} {:websocket {:max-queued-bytes 65536}})
+          msg (apply str (repeat 32768 "x"))
+          fails (atom 0)]
+      (try
+        (let [[s] (client/ws-open (:port h) "/")]
+          (dotimes [_ 400] (wp/-send-async @sock msg (fn []) (fn [_] (swap! fails inc))))
+          (is (wait-for #(pos? @fails) 3000))
+          (is (<= 1 (ws/queued-bytes @sock) 65536))
+          (client/close s))
+        (finally ((:stop h) 100)))))
+  (testing "a client that reads everything: back to 0"
+    (let [sock (promise) h (serve {:on-open (fn [s] (deliver sock s))})]
+      (try
+        (let [[s in] (client/ws-open (:port h) "/")]
+          (dotimes [i 50] (wp/-send-async @sock (str i) (fn []) (fn [_])))
+          (is (= 50 (count (repeatedly 50 #(client/ws-read in)))))
+          (is (wait-for #(zero? (ws/queued-bytes @sock)) 2000))
+          (client/close s))
+        (finally ((:stop h)))))))
+
 (deftest a-long-close-reason-is-cut-on-a-character
   (let [b (#'ws/close-payload 1000 (apply str (repeat 70 "é")))]
     (is (<= (alength b) 125))

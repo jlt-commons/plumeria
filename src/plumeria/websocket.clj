@@ -262,7 +262,7 @@
     (bytes? message) [OP-BINARY message]
     :else (throw (IllegalArgumentException. "send takes a String or a ByteBuffer"))))
 
-(defrecord WsSocket [lock state send! client close-ms sent async-q max-queued]
+(defrecord WsSocket [lock state send! client close-ms sent async-q max-queued report-event]
   p/Socket
   (-open? [_] (= :open @state))
   (-send [this message]
@@ -298,6 +298,21 @@
   (try (fail e) (catch Throwable _ nil))
   nil)
 
+(defn- report-first-refusal!
+  "Report a refused send as :websocket-send-refused, the first time only on
+  this socket, so a slow client can't flood :on-error."
+  [{:keys [async-q report-event]} data]
+  (let [[old _] (swap-vals! async-q assoc :reported? true)]
+    (when (and report-event (not (:reported? old)))
+      (report-event (assoc data :type :websocket-send-refused)))))
+
+(defn queued-bytes
+  "Bytes of async sends on websocket `ws` still waiting to be written,
+  counting the one being written. An app can read it to skip updates to a
+  slow client before :max-queued-bytes refuses them."
+  [ws]
+  (:queued @(:async-q ws)))
+
 (defn- send-async!
   "Queue a send; one worker fiber per socket drains the queue in order, so
   async sends arrive in the order they were made. Past `max-queued` bytes
@@ -314,12 +329,13 @@
                                   (fn [{:keys [items queued] :as q}]
                                     (if (and (pos? queued) (> (+ queued n) max-queued))
                                       q
-                                      {:items (conj items [op payload succeed fail])
-                                       :queued (+ queued n) :running? true})))]
+                                      (assoc q :items (conj items [op payload succeed fail])
+                                               :queued (+ queued n) :running? true))))]
         (cond
           (identical? old new)
-          (refuse-async! fail (ex-info "websocket send queue is full"
-                                       {:queued (:queued old) :bytes n :max-queued-bytes max-queued}))
+          (let [data {:queued (:queued old) :bytes n :max-queued-bytes max-queued}]
+            (report-first-refusal! ws data)
+            (refuse-async! fail (ex-info "websocket send queue is full" data)))
           (not (:running? old))
           (do (fib/spawn
                (fn []
@@ -647,14 +663,14 @@
 (defn- serve-upgraded!
   "Send the 101 for a valid handshake and run the socket on this fiber until it
   closes. Answers nil."
-  [req resp {:keys [rdr send! client window ws-atom opts report]}]
+  [req resp {:keys [rdr send! client window ws-atom opts report report-event]}]
   (let [l     (:ring.websocket/listener resp)
         o     (merge {:max-frame MAX-FRAME :max-message MAX-MESSAGE :ping-ms PING-MS
                       :close-ms CLOSE-MS :max-queued-bytes MAX-QUEUED-BYTES}
                      (:websocket opts))
         ws    (->WsSocket (Object.) (atom :open) send! client (:close-ms o) (atom nil)
                           (atom {:items clojure.lang.PersistentQueue/EMPTY :running? false :queued 0})
-                          (:max-queued-bytes o))
+                          (:max-queued-bytes o) report-event)
         once  (atom false)
         close-cb (fn [[code reason]]
                    (when (compare-and-set! once false true)

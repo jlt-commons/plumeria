@@ -506,7 +506,8 @@
        req resp
        {:rdr rdr :send! send! :client client :window window
         :ws-atom (:ws entry) :opts opts :stopping stopping
-        :report (fn [e] (report! opts {:type :websocket-threw :throwable e :request req}))})
+        :report (fn [e] (report! opts {:type :websocket-threw :throwable e :request req}))
+        :report-event (fn [event] (report! opts (assoc event :request req)))})
       (finally (swap! open dec)))))
 
 (defn- answer!
