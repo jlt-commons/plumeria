@@ -19,7 +19,8 @@ sits under Unreleased; pin a commit until the first tag.
 - A connection cap, a draining stop, keep accepting after running out of
   file descriptors, an `:on-error` hook, an access log and live stats.
 - Async (three-argument) handlers, handler pools for code that blocks in C,
-  and per-request handler deadlines (`:handler-ms`).
+  and per-request handler deadlines (`:handler-ms`, a number or a function of
+  the request).
 - WebSocket (RFC 6455, Ring 1.11's listener API), multipart uploads, gzip, and
   static files with caching, ETags, conditional requests and ranges.
 - HTTPS over OpenSSL 3 with SNI and certificate reload, automatic Let's

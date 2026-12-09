@@ -84,8 +84,9 @@
   Handlers (handlers.md)
     :async?           true calls Ring's (handler req respond raise)
     :async-timeout-ms 30000; an async handler silent that long gets 503
-    :handler-ms       nil; a sync handler running longer is killed, 503,
-                      connection closed (not with :async?)
+    :handler-ms       nil, ms or (fn [req]) answering ms or nil; a sync
+                      handler running longer is killed, 503, connection
+                      closed (not with :async?)
     :handler-pool     a jolt.fibers pool or {:pool p | :size n, :when pred}:
                       run the handlers it picks off the connection fibers
     :file-threads     disk pool size, one per CPU; File bodies are read there
