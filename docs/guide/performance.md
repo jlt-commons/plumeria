@@ -45,11 +45,26 @@ range across runs:
 With no handler work plumeria runs at 0.37-0.50 of http-kit. Once the handler
 sleeps and computes, plumeria answered 5-25% more requests than http-kit with a
 shorter p99, and the gap grew with the connection count. http-kit ran a fixed
-pool of 160 threads there, the size its own benchmark picks for 10 cores, and
-a sleeping request holds one of them; plumeria parks the request's fiber
-instead. Read the result as plumeria against that pool, not against http-kit
-in general. The 64-connection
-rows and the method are in `benchmark/README.md`.
+pool of 160 threads there, the size its own benchmark picks for 10 cores.
+Three more runs gave it 240 and 360 threads, and its rate didn't move: at 96
+connections every pool size answered 1,273-1,398 req/s, against plumeria's
+1,699-1,743. So the pool size isn't the reason, and the cause isn't measured
+yet. More threads did cost http-kit on the no-work load, 95k req/s on
+average at 160 threads against 82k at 360. The 64-connection rows and the method are in
+`benchmark/README.md`.
+
+## WebSocket against http-kit
+
+`benchmark/ws.sh` (2026-12-10, three rounds, same Mac). Echo with 100
+connections: http-kit about 106k messages/s, plumeria about 42k with
+blocking sends and 28k with async sends, and the send cap (#62) costs
+nothing measurable there. Slow consumers, ten clients that never read while
+the server pushes 64 KiB to each every millisecond: plumeria with the cap
+stayed at about 405 MB for the full minute and refused the pushes past it;
+plumeria before the cap and http-kit as shipped both passed 4 GB in about 7 s
+and were stopped. http-kit with the guard its `queued-bytes` docstring
+recommends stayed at 516-525 MB. Every server kept answering `/plaintext`
+throughout. Tables in `benchmark/README.md`.
 
 Rows compare only within one run on one machine. A plain request opens a new
 connection, and every server reaches about the same rate there, so the plain

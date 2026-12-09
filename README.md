@@ -76,9 +76,12 @@ clients, where it runs at about 0.29 of http-kit's rate. The gap sits in
 plumeria's own request path, not in fibers. When the handler does work (http-kit's
 own benchmark, a 10-70 ms sleep plus a short busy loop), plumeria answered 5-25%
 more requests than http-kit running a fixed pool of 160 threads, with a shorter
-p99. That depends on the pool: a sleeping request holds an http-kit pool
-thread, while plumeria parks it on a fiber. These http-kit numbers are early
-and need more runs. [docs/guide/performance.md](docs/guide/performance.md)
+p99. Giving http-kit 240 or 360 threads didn't close that gap, so the pool
+size isn't the reason, and the cause isn't measured yet. On WebSocket echo
+http-kit is about 2.5 times faster. With clients that stop reading, plumeria's
+send cap held memory near 405 MB for ten of them, while an unbounded queue
+passed 4 GB within seconds. These http-kit numbers are early and need more
+runs. [docs/guide/performance.md](docs/guide/performance.md)
 has the rest of the numbers and the method.
 
 ## Running the checks

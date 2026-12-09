@@ -142,6 +142,21 @@ a reused buffer would have hidden its growth.
 Needs Go 1.22 or later: Go 1.21 links binaries that macOS 26 refuses to load
 (`missing LC_UUID`). `GO=/path/to/go` picks the toolchain.
 
+## On a hosted runner
+
+`.github/workflows/bench-httpkit.yml` runs `run.sh` (http-kit and plumeria
+only), `wrk.sh` and both `ws.sh` modes on one ubuntu-24.04 runner, by hand:
+
+```sh
+gh workflow run bench-httpkit
+gh workflow run bench-httpkit -f suites="wrk" -f pools="64 160 360"
+gh workflow run bench-httpkit -f ws-base=59afabb -f rounds=5
+```
+
+Each table goes on the run's summary page and every log, the servers' own
+included, is kept as an artifact. A hosted runner's absolute numbers move
+between jobs, so compare servers within one job, and run it more than once.
+
 ## Micro
 
 `jolt bench-micro` (`benchmark/micro.clj`) times the parser and renderer on the
@@ -187,6 +202,119 @@ raise the range (`sysctl -w net.inet.ip.portrange.first=16384` on macOS), or
 read the `ka` cells, which reuse their connections. The full trace, including
 why a cell run straight after a `plain` one measures low until the entries
 expire, is in ring-chez-adapter's `benchmark/README.md`.
+
+## Findings, 2026-12-10 later: http-kit pool sizes and WebSocket (jolt v0.8.34)
+
+Same 10-core M-series Mac, client and servers together. These are early
+numbers too, and need more runs on other machines. Host load was 3.5 when
+the wrk runs started and 11.6-18.8 at the end of each, much of it the busy
+loops of `/wrk-work` itself.
+
+### wrk with http-kit at 160, 240 and 360 threads
+
+`HTTPKIT_POOLS="160 240 360" benchmark/wrk.sh`, three runs. Every cell had
+zero errors except one timeout for http-kit at 160 threads on `/wrk`
+with 32 connections, in runs 1 and 2.
+
+`/wrk-work` (sleep 10-70 ms, then busy-loop 0-20 ms), req/s as run 1 / run 2 / run 3:
+
+| server | 32 conns | 64 conns | 96 conns |
+|---|---:|---:|---:|
+| http-kit, 160 threads | 572 / 568 / 545 | 1,067 / 1,060 / 1,012 | 1,398 / 1,351 / 1,279 |
+| http-kit, 240 threads | 573 / 568 / 543 | 1,013 / 1,061 / 1,027 | 1,358 / 1,354 / 1,287 |
+| http-kit, 360 threads | 570 / 572 / 545 | 1,061 / 1,066 / 1,012 | 1,340 / 1,360 / 1,273 |
+| plumeria | 594 / 600 / 593 | 1,151 / 1,204 / 1,199 | 1,699 / 1,743 / 1,734 |
+
+`/wrk` (no handler work), req/s as run 1 / run 2 / run 3:
+
+| server | 32 conns | 64 conns | 96 conns |
+|---|---:|---:|---:|
+| http-kit, 160 threads | 100,350 / 81,635 / 97,671 | 101,820 / 85,094 / 101,702 | 97,409 / 97,674 / 91,149 |
+| http-kit, 240 threads | 93,304 / 90,258 / 92,724 | 93,845 / 88,921 / 89,338 | 89,195 / 87,151 / 90,896 |
+| http-kit, 360 threads | 82,678 / 84,774 / 79,598 | 85,024 / 78,837 / 80,374 | 80,812 / 82,728 / 80,549 |
+| plumeria | 44,095 / 42,052 / 44,340 | 38,982 / 38,782 / 37,396 | 36,750 / 35,548 / 32,664 |
+
+p99 on `/wrk-work` with 96 connections, ms, across the three runs:
+
+| server | p99 |
+|---|---:|
+| http-kit, 160 threads | 127.8-141.4 |
+| http-kit, 240 threads | 130.1-134.1 |
+| http-kit, 360 threads | 127.2-134.4 |
+| plumeria | 91.6-95.2 |
+
+- The pool size made no difference on the work load. At every connection
+  count the three http-kit pools landed within 5.3% of each other in a run,
+  and plumeria stayed ahead: 1,699-1,743 req/s at 96 connections against
+  1,273-1,398, with a p99 of 92-95 ms against 127-141 ms. So the earlier
+  guess, that a sleeping request holding a pool thread explains the gap, is
+  wrong at these connection counts, where even 160 threads aren't all busy.
+  The cause isn't measured.
+- More threads made http-kit slower on `/wrk`: 95k req/s on average at 160
+  threads, 91k at 240 and 82k at 360.
+
+### WebSocket echo
+
+`PLUMERIA_DIRS="precap=<a 59afabb worktree> plumeria=$PWD" benchmark/ws.sh echo`,
+three rounds with the order rotated. No echo came back the wrong size.
+
+Echo, 100 connections, 200,000 messages of 512 bytes, msgs/s as round 1 / 2 / 3:
+
+| server | blocking send (`/ws/echo`) | async send (`/ws/echo-async`) |
+|---|---:|---:|
+| plumeria before the cap (`59afabb`) | 42,218 / 42,328 / 42,809 | 27,120 / 27,350 / 26,877 |
+| plumeria with the cap | 42,265 / 43,390 / 41,744 | 27,893 / 27,850 / 27,807 |
+| http-kit | 105,095 / 105,285 / 108,069 | 106,348 / 105,832 / 106,322 |
+
+- The send cap from #62 costs nothing measurable here: plumeria with and
+  without it are within 3.5% of each other in every round, and the build
+  with the cap was the faster one on async sends in all three.
+- http-kit echoes about 2.5 times as many messages as plumeria with
+  blocking sends, and its `send!` is always async, so its two rows are the
+  same handler.
+
+### Slow consumers
+
+`ws.sh flood` with the same two plumeria builds, three rounds, one server at
+a time, each stopped once its RSS passed 4096 MB.
+
+Slow consumers, 10 clients that never read, 64 KiB pushed to each every ms for 60 s, stopped at 4096 MB RSS:
+
+| round | server | peak RSS (MB) | RSS at 60 s | stopped at | /plaintext answered | pushes |
+|---:|---|---:|---:|---:|---:|---|
+| 1 | plumeria before the cap | 4,347 | - | 7 s (limit) | 7/7 | 51,583 queued, 89 written |
+| 1 | plumeria with the cap | 405 | 404 | ran 60 s | 60/60 | 230,840 refused |
+| 1 | http-kit | 4,599 | - | 7 s (limit) | 7/7 | 55,452 queued |
+| 1 | http-kit with the `queued-bytes` guard | 516 | 516 | ran 60 s | 60/60 | 502,094 skipped |
+| 2 | plumeria before the cap | 4,339 | - | 16 s (limit) | 16/16 | 118,313 queued, 80 written |
+| 2 | plumeria with the cap | 405 | 405 | ran 60 s | 60/60 | 226,103 refused |
+| 2 | http-kit | 4,628 | - | 7 s (limit) | 7/7 | 55,122 queued |
+| 2 | http-kit with the `queued-bytes` guard | 525 | 525 | ran 60 s | 60/60 | 502,247 skipped |
+| 3 | plumeria before the cap | 4,538 | - | 7 s (limit) | 7/7 | 54,122 queued, 89 written |
+| 3 | plumeria with the cap | 405 | 405 | ran 60 s | 60/60 | 222,272 refused |
+| 3 | http-kit | 4,364 | - | 7 s (limit) | 7/7 | 53,096 queued |
+| 3 | http-kit with the `queued-bytes` guard | 522 | 521 | ran 60 s | 60/60 | 477,179 skipped |
+
+- Without a bound, the queue grew about as fast on both servers: plumeria
+  before the cap and http-kit as shipped passed 4 GB in 7 s. The 16 s in
+  round 2 for plumeria before the cap overlapped another test suite running
+  on the same Mac, which likely slowed the pushes.
+- plumeria with the cap held 403-405 MB from 10 s to the end of every round
+  (169 MB at start, so about 23 MB per client, near its 16 MiB cap plus
+  frames in flight) and refused the pushes past the cap. http-kit with the
+  `queued-bytes` guard held 516-525 MB and skipped them.
+- Every server answered every `/plaintext` probe while it ran.
+- The `failed` counts in the raw stats for capped plumeria (about 2,600 per
+  round) are pushes made after the clients disconnected at the end of the
+  hold, not failures during the run.
+
+### Second source: a hosted runner
+
+A short smoke run of `bench-httpkit` (4-core ubuntu-24.04 runner, 5 s wrk
+cells, one round) showed the same shapes: http-kit 142k req/s against
+plumeria's 30k on `ab` keep-alive with 100 clients, both at 607-609 req/s on
+`/wrk-work` with 32 connections, and the same flat-versus-growing split on
+the flood. One short run, so shapes only.
 
 ## Findings, 2026-12-10: wrk in http-kit's shape (jolt v0.8.34)
 
@@ -238,7 +366,8 @@ status and timeout errors.
 - Why isn't measured yet. The likely difference is where the sleep happens:
   plumeria's `Thread/sleep` parks the connection's fiber, while http-kit
   holds one of its 160 pool threads for the whole request. Profile before
-  treating that as the cause.
+  treating that as the cause. (A later run with 240 and 360 threads, above,
+  gave http-kit the same rates, so the pool size isn't it.)
 - The busy loop counts wall-clock time, as in http-kit's original, so under
   CPU contention a request burns less CPU than its nominal 0-20 ms. That
   holds for both servers.
