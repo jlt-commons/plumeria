@@ -24,6 +24,25 @@ plumeria ran at 0.28-0.29 of it there. With 10 clients plumeria was at about
 0.70 of http-kit. The earlier run that day, with ring-chez-adapter, is in
 `benchmark/README.md`.
 
+## Against http-kit, in its own benchmark's shape
+
+`benchmark/wrk.sh` repeats http-kit's server benchmark: `wrk` with
+keep-alive, a 1280-byte body, and either no handler work or a 10-70 ms sleep
+plus a 0-20 ms busy loop per request. Three runs on 2026-12-10, req/s as the
+range across runs:
+
+| load | conns | http-kit | plumeria |
+|---|---:|---:|---:|
+| no work | 32 | 92.7k-98.7k | 41.8k-46.5k |
+| no work | 96 | 82.8k-98.5k | 30.9k-36.1k |
+| work | 32 | 565-571 | 595-599 |
+| work | 96 | 1,381-1,412 | 1,655-1,738 |
+
+With no handler work plumeria runs at 0.37-0.50 of http-kit. Once the handler
+sleeps and computes, plumeria answers 5-25% more requests than http-kit with a
+shorter p99, and the gap grows with the connection count. The 64-connection
+rows and the method are in `benchmark/README.md`.
+
 Rows compare only within one run on one machine. A plain request opens a new
 connection, and every server reaches about the same rate there, so the plain
 cells mostly measure the host. Read the keep-alive cells for the servers.

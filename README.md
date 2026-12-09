@@ -73,7 +73,9 @@ Undertow, Jetty and http-kit servers in the same runs (2026-12-09, jolt
 
 It's slower than the JVM servers with keep-alive, most of all with 100
 clients, where it runs at about 0.29 of http-kit's rate. The gap sits in
-plumeria's own request path, not in fibers. [docs/guide/performance.md](docs/guide/performance.md)
+plumeria's own request path, not in fibers. When the handler does work (http-kit's
+own benchmark, a 10-70 ms sleep plus a short busy loop), plumeria answers 5-25%
+more requests than http-kit, with a shorter p99. [docs/guide/performance.md](docs/guide/performance.md)
 has the rest of the numbers and the method.
 
 ## Running the checks

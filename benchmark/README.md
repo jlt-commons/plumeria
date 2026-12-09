@@ -89,6 +89,27 @@ and `Content-Encoding`, so a variant that stops compressing shows up there.
 Only `/page-gz` goes through middleware, which leaves the main table
 measuring bare handlers.
 
+## wrk, in http-kit's own shape
+
+`benchmark/wrk.sh` repeats http-kit's server benchmark
+(`test/org/httpkit/benchmark/server.clj` in its repo) against plumeria. It
+uses `wrk` with keep-alive and a 1280-byte body, and two loads: `/wrk` with
+no handler work, and `/wrk-work`, which sleeps 10-70 ms and then busy-loops
+0-20 ms, http-kit's "work" profile. The servers are `examples/wrk_server.clj`
+and `minimal-ring-httpkit/src/bench/wrk_server.clj`, one handler on each.
+http-kit gets the fixed pool its benchmark picks for the core count (16
+threads per core, queue 65536), and `wrk` gets a third of the cores as
+threads, also http-kit's formula. plumeria runs with its defaults.
+
+```sh
+benchmark/wrk.sh                                  # conns 32 64 96, 10 s warm-up, 41 s runs
+SERVERS="plumeria" CONNS="64" benchmark/wrk.sh
+CONNS="64" WARMUP=3s DURATION=8s benchmark/wrk.sh # quick look
+```
+
+`benchmark/wrk-report.lua` prints one line per run with p99.9, which `wrk
+--latency` doesn't show. Needs `wrk` (`brew install wrk`).
+
 ## Micro
 
 `jolt bench-micro` (`benchmark/micro.clj`) times the parser and renderer on the
@@ -134,6 +155,56 @@ raise the range (`sysctl -w net.inet.ip.portrange.first=16384` on macOS), or
 read the `ka` cells, which reuse their connections. The full trace, including
 why a cell run straight after a `plain` one measures low until the entries
 expire, is in ring-chez-adapter's `benchmark/README.md`.
+
+## Findings, 2026-12-10: wrk in http-kit's shape (jolt v0.8.34)
+
+Three runs of `benchmark/wrk.sh` back to back on the same 10-core M-series
+Mac, `wrk` 4.2.0 with 3 threads, 10 s warm-up, 41 s per cell, http-kit 2.9.0
+on a fixed pool of 160 threads. Host load was 10.1 at the start and 15-18 by
+the end, partly the busy loops of `/wrk-work` itself, so these numbers are
+noisier than the `ab` runs below. Every cell had zero connect, read, write,
+status and timeout errors.
+
+`/wrk`, no handler work, req/s as run 1 / run 2 / run 3, and p99 / p99.9 across the three runs in ms:
+
+| server | conns | req/s | p99 | p99.9 |
+|---|---:|---:|---:|---:|
+| http-kit | 32 | 92,740 / 94,653 / 98,662 | 0.7-2.0 | 2.4-8.3 |
+| plumeria | 32 | 46,497 / 41,772 / 44,102 | 2.7-7.5 | 10.2-17.1 |
+| http-kit | 64 | 87,675 / 96,809 / 90,717 | 1.4-2.9 | 3.6-47.8 |
+| plumeria | 64 | 40,247 / 40,570 / 38,260 | 6.7-9.3 | 12.6-37.0 |
+| http-kit | 96 | 98,500 / 82,817 / 95,235 | 1.9-7.4 | 2.7-25.3 |
+| plumeria | 96 | 36,076 / 30,920 / 35,363 | 11.4-23.6 | 17.0-42.1 |
+
+`/wrk-work`, sleep 10-70 ms then busy-loop 0-20 ms, req/s as run 1 / run 2 / run 3, and p99 / p99.9 across the three runs in ms:
+
+| server | conns | req/s | p99 | p99.9 |
+|---|---:|---:|---:|---:|
+| http-kit | 32 | 571 / 570 / 565 | 88.0-91.6 | 92.1-133.6 |
+| plumeria | 32 | 598 / 599 / 595 | 85.2-86.0 | 89.1-89.3 |
+| http-kit | 64 | 1,070 / 1,065 / 1,070 | 101.0-103.6 | 117.3-125.4 |
+| plumeria | 64 | 1,195 / 1,197 / 1,202 | 88.5-89.0 | 94.2-100.1 |
+| http-kit | 96 | 1,412 / 1,393 / 1,381 | 126.3-133.3 | 150.4-173.6 |
+| plumeria | 96 | 1,655 / 1,738 / 1,728 | 91.8-100.5 | 99.0-131.0 |
+
+- With no handler work, plumeria ran at 0.42-0.50 of http-kit's rate with 32
+  and 64 connections and 0.37 with 96, and its rate fell as connections were
+  added (46.5k to 30.9k across the cells) while http-kit's stayed at
+  82.8k-98.7k. That matches the `ab` keep-alive cells below.
+- With handler work the order flips. plumeria answered more requests at
+  every connection count in every run: 1.05x http-kit with 32 connections,
+  1.12x with 64 and 1.17-1.25x with 96, with a shorter p99 in each cell.
+- Each `/wrk-work` request takes 50 ms on average, so N connections can't go
+  past N / 0.05 req/s. plumeria reached 0.93-0.94 of that ceiling with 32 and
+  64 connections and 0.86-0.91 with 96; http-kit reached 0.88-0.89, 0.83-0.84
+  and 0.72-0.74.
+- Why isn't measured yet. The likely difference is where the sleep happens:
+  plumeria's `Thread/sleep` parks the connection's fiber, while http-kit
+  holds one of its 160 pool threads for the whole request. Profile before
+  treating that as the cause.
+- The busy loop counts wall-clock time, as in http-kit's original, so under
+  CPU contention a request burns less CPU than its nominal 0-20 ms. That
+  holds for both servers.
 
 ## Findings, 2026-12-09 evening: http-kit added (jolt v0.8.34)
 
