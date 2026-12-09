@@ -48,10 +48,22 @@ port_busy() {
     ss -ltn 2>/dev/null | grep -qE "[.:]$1 "
 }
 
+# a JVM takes a moment to exit after SIGTERM: wait for the port to free,
+# then SIGKILL, so the next script's port check doesn't find it still bound
+wait_port_free() {
+  local i pids
+  for i in $(seq 1 100); do
+    [ -z "$(listener_pids "$1")" ] && return 0
+    sleep 0.1
+  done
+  pids="$(listener_pids "$1")"
+  [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
+}
 stop_server() { # port
   [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
   local pids; pids="$(listener_pids "$1")"
   [ -n "$pids" ] && kill $pids 2>/dev/null || true
+  wait_port_free "$1"
   PID=""
 }
 

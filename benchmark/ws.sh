@@ -68,7 +68,22 @@ for s in "${SERVERS[@]}"; do
   if port_busy "$2"; then echo "port $2 ($1) already has a listener; refusing to run" >&2; exit 2; fi
 done
 
-stop_port() { local pids; pids="$(listener_pids "$1")"; [ -n "$pids" ] && kill $pids 2>/dev/null || true; }
+# a JVM takes a moment to exit after SIGTERM: wait for the port to free,
+# then SIGKILL, so the next script's port check doesn't find it still bound
+wait_port_free() {
+  local i pids
+  for i in $(seq 1 100); do
+    [ -z "$(listener_pids "$1")" ] && return 0
+    sleep 0.1
+  done
+  pids="$(listener_pids "$1")"
+  [ -n "$pids" ] && kill -9 $pids 2>/dev/null || true
+}
+stop_port() {
+  local pids; pids="$(listener_pids "$1")"
+  [ -n "$pids" ] && kill $pids 2>/dev/null || true
+  wait_port_free "$1"
+}
 cleanup() { for s in "${SERVERS[@]}"; do set -- $s; stop_port "$2"; done; }
 trap cleanup EXIT INT TERM
 
