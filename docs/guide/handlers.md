@@ -37,8 +37,9 @@ arity error, answered `500`.
 
 A sync handler that never returns can be killed after `:handler-ms`, either
 one value for the server or a function that picks it per request (by route,
-say). It doesn't apply to async handlers, and it works the same inline and on
-a handler pool. See [limits-and-timeouts.md](limits-and-timeouts.md#handler-deadlines).
+say) and answers `nil` for no deadline. It can't be
+combined with `:async?`, which has `:async-timeout-ms`, and it works the same
+inline and on a handler pool. See [limits-and-timeouts.md](limits-and-timeouts.md#handler-deadlines).
 
 ## Handler pools
 

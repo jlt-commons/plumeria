@@ -93,7 +93,10 @@ sequenceDiagram
 ```
 
 The default `:shutdown` gives the drain 5 seconds of slack, for the stop's own
-steps after it (a redirect listener, TLS contexts, the ACME task). A shorter
+steps after it (up to a second waiting for the port to come free, a redirect
+listener, TLS contexts, the ACME task). `server-spec` checks `:drain-ms` when
+it builds the spec, since `:shutdown` is computed from it, so a value that
+isn't a non-negative integer throws there. A shorter
 one lets the supervisor kill the child mid-stop, and whatever the stop hadn't
 closed yet (connections, the disk pool) stays open until another child from
 the same spec starts.
@@ -137,7 +140,7 @@ closes only the servers whose child is dead.
 
 | key | | |
 |---|---|---|
-| `:name` | required | a keyword; worker `i` registers as `<name>.<i>`, so `:app/db` gives `:app/db.0` and on |
+| `:name` | required | a keyword; worker `i` registers as `<name>.<i>`, so `:app/db` gives `:app/db.0` and so on |
 | `:size` | required | how many workers |
 | `:worker` | required | `(fn [i] server)`, called again for every restart |
 | `:intensity` | `:size` | restarts allowed in `:period` before the pool gives up |
@@ -189,8 +192,7 @@ The call that crashed the worker throws. A call that finds a worker not
 running at all, between its exit and its restart, skips to the next one and
 never tries the same worker twice; when every live worker is busy it queues on
 one of them, and only when every worker is down does it throw, with
-`:reason :noproc`. A timeout
-throws as `gen-server/call!` does (`:reason :timeout`), and the handler
+`:reason :noproc`. A timeout throws as `gen-server/call!` does (`:reason :timeout`), and the handler
 decides what to answer: uncaught, plumeria answers `500` and reports
 `:handler-threw`.
 

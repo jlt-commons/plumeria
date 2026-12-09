@@ -15,7 +15,7 @@ jolt test          # the whole suite; jolt test socket runs one namespace
 jolt smoke         # end-to-end curl check => HTTP-SMOKE OK
 jolt leak-check    # 200 requests, RSS must stay within 2x
 jolt emfile-check  # still accepting after running out of fds
-jolt acme-check    # ACME against pebble (needs PEBBLE_DIR; skips without it)
+jolt acme-check    # ACME against pebble (needs PEBBLE and PEBBLE_DIR; skips without them)
 jolt bench         # ab against plumeria and minimal Undertow/Jetty servers
 jolt bench-micro   # the request parser and renderer, microseconds per call
 jolt metrics       # jolt-metrics report (report only)
@@ -55,7 +55,7 @@ changes into its own checkout) still finds this repo's `deps.edn`:
 
 ```sh
 JOLT_PWD="$PWD" JOLT_QUIET=1 jolt run "$PWD/test/plumeria/socket_test.clj"
-# ring_compat and multipart need the :test alias (ring-core, jolt-lang/multipart)
+# ring_compat, multipart, ensemble and the acme* tests need the :test alias
 JOLT_PWD="$PWD" JOLT_QUIET=1 jolt -A:test run "$PWD/test/plumeria/ring_compat_test.clj"
 ```
 

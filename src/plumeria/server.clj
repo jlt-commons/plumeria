@@ -32,8 +32,9 @@
 (def ^:const WRITE-MS 30000)
 (def ^:const MAX-CONNECTIONS 1024)
 (def ^:const DRAIN-MS 10000)
-;; how long stop waits, after the drain, for TLS connection fibers to release
-;; their SSLs before it frees the certificate contexts
+;; how long stop waits for the accept loop to exit (so the port is free), and
+;; after the drain for TLS connection fibers to release their SSLs before it
+;; frees the certificate contexts
 (def ^:private ^:const STOP-WAIT-MS 1000)
 ;; A body the :stream-body predicate picks is read as the handler goes,
 ;; under its own size cap and a per-read timeout; at most this much of what the
@@ -594,7 +595,7 @@
         ;; Checked before anything binds; the pool itself starts in serve-one!
         ;; (parsed before the ACME pair is loaded, so a bad option leaks nothing)
         parsed-hp  (hp/parse (:handler-pool opts))
-        ;; Nil or a positive integer, and not with :async?
+        ;; Nil, a positive integer or a fn of the request, and not with :async?
         _          (check-handler-ms! opts)
         _          (check-drain-ms! opts)
         ;; Validated, and the :dir made, before anything binds

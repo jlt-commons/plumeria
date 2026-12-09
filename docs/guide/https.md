@@ -42,7 +42,7 @@ new TLS connection is closed without the plaintext `503`.
 ## Redirects and HSTS
 
 `:redirect-http {:port 80}` starts a second, plain listener that answers every
-request with a `301` to the same host and path over https. `:https-port` sets
+request with a `301` to the same host, path and query over https. `:https-port` sets
 the port in that URL and defaults to the TLS server's own, so behind port 443
 the URL carries no port. A `Host` that isn't a plain host name gets `400`. The
 handle from `run-server` gains `:redirect-port`, and `stop-server` stops both
@@ -107,8 +107,8 @@ don't use it. Add it to your `deps.edn` with the coordinate this repo's
 
 ```clojure
 jolt-lang/crypto {:git/url "https://github.com/jolt-lang/crypto"
-                  :git/tag "v0.5.0"
-                  :git/sha "14626d0dd9638add6d3d906f4949bfdad1dca2e4"}
+                  :git/tag "v0.6.0"
+                  :git/sha "98928b65d5a5ed2d643bf5b90e0abf4eeb881b44"}
 ```
 
 Without it, startup throws one message that names the dependency. OpenSSL 3

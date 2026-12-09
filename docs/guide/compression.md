@@ -19,7 +19,7 @@ buffered body with a `Content-Length`, and is skipped below `:min-size`. An
 `InputStream` or a seq becomes a compressing `InputStream`. A `:stream` fn is
 wrapped so that every write is compressed and flushed straight away, which
 means an SSE stream still delivers each event as it's sent. Nothing is
-compressed for a `206`, a `204` or `304`, a response that already has a
+compressed for a `1xx`, a `206`, a `204` or `304`, a response that already has a
 `Content-Encoding`, or one whose `Cache-Control` says `no-transform`.
 
 A compressed response gets `Content-Encoding: gzip` and

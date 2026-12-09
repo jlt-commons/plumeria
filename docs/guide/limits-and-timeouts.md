@@ -35,8 +35,8 @@ so `close, TE` closes.
 
 A write to a client that stopped reading gives up after `:write-ms` without
 progress and closes the connection. The clock is per 64 KB slice, so a slow
-but healthy client fetching a large body isn't cut off: `:write-ms` bounds
-progress, not length.
+but healthy client fetching a large body isn't cut off, however long the
+whole transfer takes.
 
 ## Handler deadlines
 
@@ -51,9 +51,11 @@ closes.
 (http/run-server app {:port 18090 :handler-ms 5000})
 ```
 
-The value is nil, a positive integer or a function of the request, and
-anything else throws `ex-info` before anything binds. So does `:handler-ms`
-together with `:async? true`,
+The value is nil, a positive integer or a function of the request (a var
+naming one works too), and anything else throws `ex-info` before anything
+binds. That includes a map, set, vector, keyword or symbol: each is callable,
+but called with a request it answers nil, which would turn every deadline off
+unnoticed. `:handler-ms` together with `:async? true` throws as well,
 because an async handler can hand `respond` to any fiber and killing the one
 that called it stops nothing. Async handlers keep `:async-timeout-ms`.
 
@@ -97,7 +99,7 @@ preemption quantum. On a handler pool the slot is free again right away.
 
 A handler inside a blocking C call is the exception. A call bound with
 `{:blocking true}` isn't interrupted: a 1.5 s call runs to its end, and the
-client still gets the `503` at the deadline. The kill lands once the call
+client still gets the `503` at the deadline. The kill takes effect once the call
 returns, at the handler's next park or preemption, and its `finally` blocks
 run then. If the handler returns before reaching such a point, its result is
 thrown away, and a response whose body needs closing, such as an
@@ -109,7 +111,7 @@ which the same advice covers.
 
 A killed request is reported to `:on-error` as `:handler-timeout` (see
 [logging.md](logging.md#errors)), and a streamed request body is not drained,
-since the connection closes. Stopping the server is unchanged: the drain
+since the connection closes. The stop fn doesn't kill handlers: the drain
 closes sockets, and a handler still running is killed only by its own
 deadline.
 
@@ -148,8 +150,8 @@ pass a number to the stop fn), then closes the rest. It answers `true` when
 everything finished in time. By the time it answers the port is free, so a
 new server can bind it straight away. If the accept loop takes more than a
 second to exit, the stop reports `:stop-wait-timeout` to `:on-error` and
-answers anyway. A `:drain-ms` that isn't a
-non-negative integer fails the start, before anything binds.
+answers anyway. A `:drain-ms` that isn't a non-negative integer fails the
+start, before anything binds.
 
 When a process runs out of file descriptors, the accept loop backs off and
 keeps accepting once fds are free again. `:on-error` sees `:accept-failed`.

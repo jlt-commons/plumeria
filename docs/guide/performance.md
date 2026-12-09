@@ -8,19 +8,23 @@ has the method, the caveats and every run so far.
 
 ## Latest run
 
-2026-11-29, jolt 0.8.31, one M-series Mac with `ab` on the same machine,
-`ab -n 10000`, one run at host load 6 to 13, req/s:
+2026-12-09, jolt 0.8.34, one M-series Mac with `ab` on the same machine,
+`ab -n 10000`, two runs back to back at host load 3.4 to 8, req/s as first
+run / second run:
 
 | server | plain c=10 | keep-alive c=10 | plain c=100 | keep-alive c=100 |
 |---|---:|---:|---:|---:|
-| undertow | 24.3k | 65.7k | 24.0k | 90.9k |
-| jetty | 19.6k | 40.6k | 23.7k | 74.5k |
-| plumeria | 16.9k | 35.5k | 16.0k | 32.1k |
-| ring-chez-adapter `:threads` | 20.2k | 82.7k | 22.1k | 3.7k |
+| undertow | 23.9k / 21.4k | 71.0k / 73.9k | 24.6k / 24.8k | 94.3k / 87.7k |
+| jetty | 19.6k / 20.0k | 58.4k / 53.2k | 25.8k / 26.2k | 101.2k / 82.3k |
+| plumeria | 21.7k / 21.3k | 39.3k / 43.6k | 26.0k / 26.0k | 30.0k / 38.4k |
+| ring-chez-adapter `:threads` | 22.8k / 24.2k | 85.4k / 96.8k | 24.7k / 25.8k | 3.4k / 1.1k |
 
-Rows compare only within one run on one machine. That Mac caps new
-connections at a few thousand a second for every server, so the plain cells
-mostly measure the host. Read the keep-alive cells for the servers.
+plumeria's keep-alive rate with 10 clients is up from 35.5k on 2026-11-29.
+With 100 clients the two runs spread too far to say whether it moved.
+
+Rows compare only within one run on one machine. A plain request opens a new
+connection, and every server reaches about the same rate there, so the plain
+cells mostly measure the host. Read the keep-alive cells for the servers.
 
 ## Where plumeria's time goes
 
@@ -53,7 +57,7 @@ the server than it does in a tight loop.
   together. Ten parallel `openssl s_time` clients opened 3,812 new
   connections a second. `ab` alone tops out near 400 a second because its
   single client is the limit. A browser reuses its connection, so most traffic
-  rides the keep-alive numbers.
+  gets the keep-alive numbers.
 - **gzip**: a 12.8 KB JSON page ran at 23.0k / 23.9k req/s bare and 10.9k /
   15.8k compressed to 1,317 bytes. Over loopback the bytes cost almost
   nothing, so that gap is compression's CPU price. A client that doesn't ask

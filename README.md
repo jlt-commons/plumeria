@@ -34,7 +34,7 @@ with SNI, certificate reload and automatic Let's Encrypt certificates. It can
 also bind 443 as root and then drop to another user before it serves anything,
 and it can run under an ensemble supervisor with a pool of stateful workers.
 
-**Status: early, and changing.** There are no releases yet, and options,
+Plumeria is early and still changing. There are no releases yet, and options,
 defaults and namespaces may still change between commits, so pin a commit if
 you depend on it. Most of the testing has been on macOS. If something breaks
 or doesn't fit your use, please open an issue.
@@ -47,7 +47,7 @@ or doesn't fit your use, please open an issue.
 
 ## Documentation
 
-The guide is online at **https://jlt-commons.github.io/plumeria/**, and in
+The guide is online at https://jlt-commons.github.io/plumeria/, and in
 [docs/guide](docs/guide/README.md). It has a page per feature:
 [getting started](docs/guide/getting-started.md),
 [requests and responses](docs/guide/requests-and-responses.md),
@@ -61,13 +61,14 @@ HTTP/2 and HTTP/3 aren't planned: a reverse proxy in front covers them.
 ## Performance
 
 Keep-alive `/plaintext` with `ab -k` on one M-series Mac, against minimal
-Undertow and Jetty servers in the same run (2026-11-29, jolt 0.8.31):
+Undertow and Jetty servers in the same runs (2026-12-09, jolt 0.8.34, two
+runs back to back):
 
 | | c=10 | c=100 |
 |---|---:|---:|
-| undertow | 65.7k req/s | 90.9k req/s |
-| jetty | 40.6k req/s | 74.5k req/s |
-| plumeria | 35.5k req/s | 32.1k req/s |
+| undertow | 71.0k / 73.9k req/s | 94.3k / 87.7k req/s |
+| jetty | 58.4k / 53.2k req/s | 101.2k / 82.3k req/s |
+| plumeria | 39.3k / 43.6k req/s | 30.0k / 38.4k req/s |
 
 It's slower than the JVM servers, and the gap sits in plumeria's own request
 path, not in fibers. [docs/guide/performance.md](docs/guide/performance.md)

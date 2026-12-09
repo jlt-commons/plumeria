@@ -3,7 +3,7 @@
 ## Access log
 
 `:access-log` takes a fn that's called once for every response plumeria
-writes, its own rejects (400, 408, 413, 431, 505) included, with an entry map:
+writes, its own rejects (400, 408, 413, 431, 501, 505) included, with an entry map:
 `:request-method :uri :query-string :protocol :status :bytes :duration-ms
 :remote-addr :user-agent :referer :time-ms`, plus `:websocket?` for a `101`
 (logged when the upgrade is answered). `:bytes` is what went out,
@@ -77,7 +77,8 @@ Events carry `:throwable`, `:request`, `:file`, `:header`, `:remote-addr` or
 can hold anything. Malformed requests, size limits, timeouts and peers that
 hang up are routine, so they aren't reported.
 
-The default, `plumeria.core/default-on-error`, prints one line to stderr (a
-`:handler-timeout` line ends with ` after N ms`), and
+The default, `plumeria.core/default-on-error`, prints one line to stderr per
+event except `:tls-handshake-failed` (a `:handler-timeout` line ends with
+` after N ms`), and
 `(fn [_])` turns reporting off. The hook runs on the connection's fiber, so it
 must not block, and a hook that throws is ignored.

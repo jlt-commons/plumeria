@@ -50,8 +50,9 @@ one and read the log before you move it.
 `run-server` returns at once with a handle `{:port :host :stop}`. `:port` is
 the port the server bound, so `{:port 0}` takes any free one. The server binds
 `127.0.0.1` unless you pass `:host "0.0.0.0"`. `stop-server` stops accepting,
-lets in-flight requests finish, closes idle connections, and returns once
-they're all gone.
+closes idle connections, lets in-flight requests finish for up to `:drain-ms`
+(10000 by default) and closes the rest. It returns once the port is free, and
+answers `true` when every connection finished in time.
 
 `http-listen` is the same server with the port as an argument and a bare stop
 fn in place of the handle:
