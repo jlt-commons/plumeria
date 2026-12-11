@@ -4,7 +4,8 @@
 servers, Undertow, Jetty and http-kit, all on the same bare handler, and optionally
 against [ring-chez-adapter](https://github.com/jolt-lang/ring-chez-adapter),
 the other HTTP server on Jolt. [`benchmark/README.md`](https://github.com/jlt-commons/plumeria/blob/main/benchmark/README.md)
-has the method, the caveats and every run so far.
+has the method and the caveats, and [`benchmark/RESULTS.md`](https://github.com/jlt-commons/plumeria/blob/main/benchmark/RESULTS.md)
+has every run so far.
 
 ## Latest run
 
@@ -22,7 +23,7 @@ http-kit 2.9.0 with its shipped defaults, req/s as run 1 / run 2 / run 3:
 http-kit had the fastest keep-alive cell with 100 clients in every run, and
 plumeria ran at 0.28-0.29 of it there. With 10 clients plumeria was at about
 0.70 of http-kit. The earlier run that day, with ring-chez-adapter, is in
-`benchmark/README.md`.
+`benchmark/RESULTS.md`.
 
 ## Against http-kit, in its own benchmark's shape
 
@@ -50,8 +51,8 @@ Three more runs gave it 240 and 360 threads, and its rate didn't move: at 96
 connections every pool size answered 1,273-1,398 req/s, against plumeria's
 1,699-1,743. So the pool size isn't the reason, and the cause isn't measured
 yet. More threads did cost http-kit on the no-work load, 95k req/s on
-average at 160 threads against 82k at 360. The 64-connection rows and the method are in
-`benchmark/README.md`.
+average at 160 threads against 82k at 360. The 64-connection rows are in `benchmark/RESULTS.md`
+and the method is in `benchmark/README.md`.
 
 ## WebSocket against http-kit
 
@@ -64,7 +65,7 @@ stayed at about 405 MB for the full minute and refused the pushes past it;
 plumeria before the cap and http-kit as shipped both passed 4 GB in about 7 s
 and were stopped. http-kit with the guard its `queued-bytes` docstring
 recommends stayed at 516-525 MB. Every server kept answering `/plaintext`
-throughout. Tables in `benchmark/README.md`.
+throughout. Tables in `benchmark/RESULTS.md`.
 
 Rows compare only within one run on one machine. A plain request opens a new
 connection, and every server reaches about the same rate there, so the plain
