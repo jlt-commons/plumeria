@@ -205,7 +205,9 @@
 (deftest host-defaults-to-loopback
   (let [bound (atom [])
         real  socket/listen!]
-    (with-redefs [socket/listen! (fn [host port] (swap! bound conj host) (real host port))]
+    ;; Call the real 3-arity: its 2-arity calls listen! through the var, which
+    ;; with-redefs has replaced (as on the JVM, and on jolt after 0.8.34)
+    (with-redefs [socket/listen! (fn [host port] (swap! bound conj host) (real host port 128))]
       (let [stop (http/http-listen HOST-PORT (fn [_] {:status 200 :body "ok"}))]
         (stop))
       (let [stop (http/http-listen HOST-PORT (fn [_] {:status 200 :body "ok"}) {:host "0.0.0.0"})]
