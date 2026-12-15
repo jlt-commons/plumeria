@@ -18,7 +18,13 @@
   plumeria.router. With :tls the connections are plumeria.tls TlsConns
  , loaded only then, and :redirect-http adds a plain listener answering
   with plumeria.https/redirect-handler."
-  (:require [plumeria.server :as server]
+  ;; clojure.core.async comes first, before plumeria.write requires it. Loading
+  ;; it redefines a macro, and on jolt after 0.8.34 that stops every function
+  ;; loaded earlier from being compiled, so the request path would stay
+  ;; interpreted at about 2x the CPU per request (jolt-lang/jolt#2287). Remove
+  ;; once a jolt release fixes that.
+  (:require [clojure.core.async]
+            [plumeria.server :as server]
             [plumeria.write :as write]))
 
 ;; The option defaults (see plumeria.server for what each one means).
