@@ -33,8 +33,8 @@
                                ;; plumeria.acme's keys, JWS signing and thumbprints:
                                ;; opt-in for apps, an app that uses :acme adds it
                                jolt-lang/crypto {:git/url "https://github.com/jolt-lang/crypto"
-                                                 :git/tag "v0.6.0"
-                                                 :git/sha "98928b65d5a5ed2d643bf5b90e0abf4eeb881b44"}
+                                                 :git/tag "v0.7.0"
+                                                 :git/sha "b34b9537c37b84a3292551954491651957350cd6"}
                                ring/ring-core {:git/url "https://github.com/ring-clojure/ring"
                                                :git/sha "6238fe0e2e4506e28a0ce6ade9ae514f7b02cbee"
                                                :deps/root "ring-core"}
@@ -46,7 +46,7 @@
                                                                :git/sha "21b9a72f70d7675ca2e6aab1623d3db10bd45a74"}
                                ;; java.util.Locale for ring's cookies and sessions
                                io.github.jolt-lang/time {:git/url "https://github.com/jolt-lang/time.git"
-                                                         :git/tag "v0.0.22" :git/sha "598cf0503385614f7b03f308940346343d6ccd39"}}}
+                                                         :git/tag "v0.0.23" :git/sha "1b74f7794a5c25d678d40da0000f947ba7b61fdb"}}}
            ;; Code metrics report (jolt metrics): jolt-metrics' CLI. Report only.
            :metrics {:extra-deps {io.github.jlt-commons/jolt-metrics
                                   {:git/url "https://github.com/jlt-commons/jolt-metrics"
